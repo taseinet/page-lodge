@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+  <title>页栈 · 工作台</title>
+  <link id="favicon" rel="icon" href="brand/a.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sites.js"></script>
+  <script defer src="import.js"></script>
+  <link rel="stylesheet" href="guide.css">
+  <script defer src="guide.js"></script>
+  <script defer src="workspace.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <button class="brand" data-do="view" data-id="home" aria-label="返回工作台"><img id="logo" src="brand/a.svg" alt="" width="34" height="34">页栈<span>PageLodge</span></button>
+      <nav aria-label="浏览工作台" id="nav"></nav>
+      <div class="tools" id="tools"></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="scene" aria-label="时间和搜索">
+      <div class="scenery"></div>
+      <div class="time-line"><time id="clock"></time><div id="date"></div></div>
+      <label class="search" for="query"><span id="lens"></span><input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="搜索书签、待办和便签" aria-label="搜索工作台"><kbd>/</kbd></label>
+    </section>
+    <div id="workspace"></div>
+    <footer><span>页栈 · 交互原型</span><span>仅保存在此浏览器</span></footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="menu" role="menu" hidden></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

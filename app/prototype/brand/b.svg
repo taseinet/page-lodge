@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">页栈 · 书签字母</title>
+  <path fill="#30796e" fill-rule="evenodd" d="M32 246V50Q32 14 68 14H144A88 88 0 0 1 144 190H118V130H144A28 28 0 0 0 144 74H96V155L32 192Z"/>
+  <path fill="#76afa2" fill-rule="evenodd" d="M32 190 96 153V246L64 218 32 246Z"/>
+</svg>

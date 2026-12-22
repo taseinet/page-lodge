@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">页栈 · 折页成檐</title>
+  <path fill="#30796e" fill-rule="evenodd" d="M10 96Q10 80 24 72L114 20Q128 12 142 20L232 72Q246 80 246 96V141L128 73 10 141Z"/>
+  <path fill="#30796e" fill-rule="evenodd" d="M10 167 116 106V187L34 234Q10 248 10 220Z"/>
+  <path fill="#76afa2" fill-rule="evenodd" d="M140 106 246 167V220Q246 248 222 234L140 187Z"/>
+</svg>

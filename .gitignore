@@ -1,0 +1,51 @@
+# 依赖目录
+node_modules/
+vendor/
+
+# 环境配置文件
+.env
+.env.*
+!.env.example
+!.env.dummy
+!.env.testing
+!.env.production
+media/.env
+
+# Laravel 生成的文件
+storage/*.key
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/logs/*
+bootstrap/cache/*.php
+
+# 前端构建产物
+dist/
+build/
+.vite/
+
+# 测试与覆盖率报告
+coverage/
+.phpunit.cache/
+
+# 编辑器与操作系统文件
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# 本地缓存和工作目录
+.npm-cache/
+.pnpm-store/
+.worktrees/
+/media/public/cache/images/*
+!/media/public/cache/images/.gitkeep
+
+# 本地参考资料和私密文件
+/_resources/
+/_private/
+
+# 临时保留的旧版参考资料
+**/_legacy/

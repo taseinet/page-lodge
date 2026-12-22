@@ -1,0 +1,67 @@
+[
+  {
+    "path": "skills/ponytail",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail"
+  },
+  {
+    "path": "skills/ponytail-audit",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail-audit"
+  },
+  {
+    "path": "skills/ponytail-debt",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail-debt"
+  },
+  {
+    "path": "skills/ponytail-gain",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail-gain"
+  },
+  {
+    "path": "skills/ponytail-help",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail-help"
+  },
+  {
+    "path": "skills/ponytail-review",
+    "repo": "dietrichgebert/ponytail",
+    "name": "ponytail-review"
+  },
+  {
+    "path": ".claude/skills/ui-ux-pro-max",
+    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+    "name": "ui-ux-pro-max"
+  },
+  {
+    "path": "plugins/frontend-design/skills/frontend-design",
+    "repo": "anthropics/claude-plugins-official",
+    "name": "frontend-design"
+  },
+  {
+    "path": "skills/productivity/grill-me",
+    "repo": "mattpocock/skills",
+    "name": "grill-me"
+  },
+  {
+    "path": "skills/productivity/grilling",
+    "repo": "mattpocock/skills",
+    "name": "grilling"
+  },
+  {
+    "path": "skills/productivity/handoff",
+    "repo": "mattpocock/skills",
+    "name": "handoff"
+  },
+  {
+    "path": "skills/brainstorming",
+    "repo": "obra/superpowers",
+    "name": "brainstorming"
+  },
+  {
+    "path": ".agents/skills/impeccable",
+    "repo": "pbakaus/impeccable",
+    "name": "impeccable"
+  }
+]

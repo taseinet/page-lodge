@@ -1,6 +1,13 @@
 // 交互原型只操作当前浏览器中的独立副本。
 (() => {
 'use strict';
+const i18n=window.PageLodgeI18n;
+const {t}=i18n;
+// 综合工作台仅供文档直达，示例数据与首版原型相互独立。
+const future=location.hash==='#future';
+window.addEventListener('hashchange',()=>{
+  if(future!==(location.hash==='#future'))location.reload();
+});
 const $ = selector => document.querySelector(selector);
 const area = $('#workspace'), dialog = $('#dialog'), menu = $('#menu'), query = $('#query');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
@@ -16,6 +23,7 @@ const paths = {
   settings:'M9.6 2h4.8l.7 2.5 2.1 1.2 2.5-.6 2.3 4-1.8 1.9v2l1.8 1.9-2.3 4-2.5-.6-2.1 1.2-.7 2.5H9.6l-.7-2.5-2.1-1.2-2.5.6-2.3-4L3.8 13v-2L2 9.1l2.3-4 2.5.6 2.1-1.2zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
   guide:'M12 2a10 10 0 1 0 0 20c2 0 3-1.8 2-3.3C12.5 16.4 14 15 16 15h2c3 0 4-1 4-4 0-5-5-9-10-9zM6.5 11h.1m2.3-4h.1m4.2-.9h.1m3.6 3h.1',
   plus:'M5 12h14M12 5v14',
+  copy:'M9 9h12v12H9zM15 6V3H3v12h3M12 15h6M15 12v6',
   import:'M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   x:'M6 6l12 12M6 18 18 6', check:'M4 12l5 5L20 6',
   dots:'M5 12h.1M12 12h.1M19 12h.1',
@@ -42,7 +50,7 @@ const button = (act, glyph, label, id='', cls='icon') =>
   `<button type="button" data-do="${act}" data-id="${esc(id)}" class="${cls}" title="${esc(label)}" aria-label="${esc(label)}">${glyph?icon(glyph):''}${cls.split(' ').includes('icon')?'':`<span>${esc(label)}</span>`}</button>`;
 const labels = {home:'工作台',books:'书签',todos:'待办',notes:'便签',guide:'设计规范'};
 const colors = {杏黄:'#fcf4d9',水青:'#e3f2ea',雾蓝:'#e7f0f8',藕粉:'#f8eae6'};
-const today = () => new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric'});
+const today = () => new Date().toLocaleDateString(i18n.locale,{month:'long',day:'numeric'});
 function seed(){
   const groups=[
     ['常用书签','spark',[['ChatGPT','chatgpt.com'],['Gmail','mail.google.com'],['Google 云端硬盘','drive.google.com'],['Notion','notion.so'],['GitHub','github.com'],['Figma','figma.com'],['YouTube','youtube.com'],['Google 翻译','translate.google.com']]],
@@ -51,35 +59,116 @@ function seed(){
     ['开发工具','code',[['CodePen','codepen.io'],['MDN 参考文档','developer.mozilla.org']]],
     ['生活娱乐','tea',[['Spotify','open.spotify.com'],['哔哩哔哩','bilibili.com']]]
   ];
-  return {compact:false,landscape:true,groups:groups.map(([name,glyph,items])=>({
-    id:uid(),name,glyph,items:items.map(([title,host])=>({id:uid(),title,url:'https://'+host+'/'}))
-  })),tasks:['整理本周项目进度','确认首页设计稿','预约周五的会议室','回复合作邮件'].map((title,i)=>({id:uid(),title,done:i===3,flag:i===0,url:i===1?'https://figma.com/':''})),
-  notes:[{id:uid(),title:'周会备忘',body:'周三 10:00，二楼小会议室。\n记得带上新版原型和反馈清单。',color:'杏黄',date:today(),pin:true},
-    {id:uid(),title:'周末散步路线',body:'平江路 → 相门城墙 → 耦园\n傍晚去河边喝一杯茶。',color:'水青',date:today(),pin:false}]};
+  const data={sampleLocale:i18n.locale,compact:false,landscape:true,groups:groups.map(([name,glyph,items])=>({
+    id:uid(),name:t(name),glyph,items:items.map(([title,host])=>({id:uid(),title:t(title),url:'https://'+host+'/'}))
+  }))};
+  if(!future)return data;
+  data.tasks=['整理本周项目进度','确认首页设计稿','预约周五的会议室','回复合作邮件'].map((title,i)=>({id:uid(),title:t(title),done:i===3,flag:i===0,url:i===1?'https://figma.com/':''}));
+  data.notes=[{id:uid(),title:t('周会备忘'),body:t('周三 10:00，二楼小会议室。\n记得带上新版原型和反馈清单。'),color:'杏黄',date:today(),pin:true},
+    {id:uid(),title:t('周末散步路线'),body:t('平江路 → 相门城墙 → 耦园\n傍晚去河边喝一杯茶。'),color:'水青',date:today(),pin:false}];
+  return data;
 }
-const KEY='pagelodge.demo.v1';
+// 书签只保存一次，分类按顺序保存各自的入口。网址仅在创建入口时用于匹配。
+function makeEntry(data,byUrl,title,url,id=uid()){
+  let book=byUrl.get(url);
+  if(!book){
+    book={id:uid(),title,url};
+    data.books[book.id]=book;
+    byUrl.set(url,book);
+  }
+  return {id,bookId:book.id};
+}
+function linkBookmarks(data){
+  const byUrl=new Map();
+  data.books={};
+  for(const g of data.groups){
+    const seen=new Set();
+    g.items=g.items.filter(item=>{
+      if(seen.has(item.url))return false;
+      seen.add(item.url);
+      return true;
+    }).map(b=>makeEntry(data,byUrl,b.title,b.url,b.id));
+  }
+  return data;
+}
+const KEY=future?'pagelodge.demo.future.v1':'pagelodge.demo.v2';
 let db, volatile=false;
-try{db=JSON.parse(localStorage.getItem(KEY))}catch{volatile=true}
-db ||= seed();
-let previewLogo='a',view=location.hash==='#guide'?'guide':'home', filter='', term='', collapsed=new Set(), taskFilter='全部',toastTimer,undo,drag;
+try{
+  db=JSON.parse(localStorage.getItem(KEY));
+  // 旧版原型数据保留原样，首次修改后才写入新版。
+  if(!db&&!future){
+    const legacy=JSON.parse(localStorage.getItem('pagelodge.demo.v1'));
+    if(legacy)db=linkBookmarks(legacy);
+  }
+}catch{volatile=true}
+let pristine=!db;
+db ||= linkBookmarks(seed());
+// 已保存的分类是用户数据。首次合并演示与后续导入沿用原有语言，不随界面语言改变分类归属。
+const sampleName=key=>i18n.translate(db.sampleLocale||'zh-CN',key);
+const bookOf=entry=>db.books[entry.bookId];
+const booksByUrl=()=>new Map(Object.values(db.books).map(book=>[book.url,book]));
+const groupsFor=bookId=>displayGroups().filter(g=>g.items.some(entry=>entry.bookId===bookId));
+const participates=g=>!db.excludedGroups?.includes(g.id);
+const usesLocalOrder=g=>db.independentOrder||!participates(g);
+// 两级本机顺序都只保存标识。忽略已删除的记录，新记录按原顺序追加。
+function inSavedOrder(items,ids=[]){
+  const remaining=new Map(items.map(item=>[item.id,item]));
+  const list=[];
+  for(const id of ids){
+    if(remaining.has(id))list.push(remaining.get(id));
+    remaining.delete(id);
+  }
+  return list.concat([...remaining.values()]);
+}
+const localEntries=g=>inSavedOrder(g.items,db.deviceOrders?.[g.id]);
+const displayGroups=()=>db.independentOrder?inSavedOrder(db.groups,db.deviceGroupOrder):db.groups;
+function saveGroupOrder(list){
+  if(db.independentOrder)db.deviceGroupOrder=list.map(g=>g.id);
+  else db.groups=list;
+}
+function rememberLocalOrders(){
+  if(!db.deviceOrders&&!db.independentOrder&&!db.excludedGroups?.length)return;
+  if(db.independentOrder||db.deviceGroupOrder){
+    db.deviceGroupOrder=inSavedOrder(db.groups,db.deviceGroupOrder).map(g=>g.id);
+  }
+  const orders={};
+  for(const g of db.groups){
+    if(usesLocalOrder(g)||db.deviceOrders?.[g.id])orders[g.id]=localEntries(g).map(e=>e.id);
+  }
+  db.deviceOrders=orders;
+  if(db.excludedGroups)db.excludedGroups=db.excludedGroups.filter(id=>group(id));
+}
+let previewLogo='a',view=location.hash==='#guide'?'guide':future?'home':'books', filter='', term='', collapsed=new Set(), taskFilter='全部',toastTimer,undo,drag;
 function persist(){
+  pristine=false;
+  rememberLocalOrders();
   try{localStorage.setItem(KEY,JSON.stringify(db));volatile=false}
   catch{volatile=true}
-  document.querySelector('footer span:last-child').textContent=volatile?'仅本次页面有效，刷新会丢失修改':'仅保存在此浏览器';
+  storageNotice();
+}
+function storageNotice(){
+  $('footer span:last-child').textContent=volatile?t('仅本次页面有效，刷新会丢失修改'):t('仅保存在此浏览器');
+}
+function hideToast(){
+  clearTimeout(toastTimer);
+  undo=null;
+  const el=$('#toast');
+  el.hidden=true;
+  el.replaceChildren();
 }
 function toast(text,restore){
   clearTimeout(toastTimer);
   const el=$('#toast');
   undo=restore;
-  el.innerHTML=esc(volatile?'浏览器未能保存数据，刷新将丢失本次修改':text)+(undo?'<button data-do="undo">撤销</button>':'');
+  el.innerHTML=esc(volatile?t('浏览器未能保存数据，刷新将丢失本次修改'):text)+(undo?`<button data-do="undo">${t('撤销')}</button>`:'');
   el.hidden=false;
-  toastTimer=setTimeout(()=>{el.hidden=true;undo=null},restore?7000:3000);
+  toastTimer=setTimeout(hideToast,restore?7000:3000);
 }
 function change(fn,msg,allowUndo=false){
   const before=allowUndo?structuredClone(db):null;
   fn();persist();render();
-  if(msg)toast(msg,before?()=>{db=before;filter='';collapsed.clear();persist();render();toast('已撤销')}:null);
-  else if(undo){undo=null;$('#toast').hidden=true}
+  if(msg)toast(msg,before?()=>{db=before;filter='';collapsed.clear();persist();render();toast(t('已撤销'))}:null);
+  else if(undo)hideToast();
 }
 function setView(next){
   view=next;term='';filter='';query.value='';taskFilter='全部';
@@ -88,9 +177,9 @@ function setView(next){
 function clock(){
   const now=new Date();
   $('#clock').textContent=now.toTimeString().slice(0,5);
-  $('#date').textContent=today()+'　星期'+'日一二三四五六'[now.getDay()];
+  $('#date').textContent=now.toLocaleDateString(i18n.locale,{month:'long',day:'numeric',weekday:'long'});
 }
-clock();setInterval(clock,10000);
+if(future){clock();setInterval(clock,10000)}
 const match = (...values)=>values.join(' ').toLocaleLowerCase().includes(term);
 const group = id=>db.groups.find(g=>g.id===id);
 const owner = id=>db.groups.find(g=>g.items.some(item=>item.id===id));
@@ -120,7 +209,7 @@ const swatch={
 const fallback=['#51897d','#7d8fb1','#a98c67','#5486a0','#8e7c9c'];
 function tileArt(host,title){
   const palette=swatch[host]||[fallback[[...host].reduce((v,c)=>v+c.codePointAt(0),0)%fallback.length]];
-  const tint=(tone,n)=>`color-mix(in srgb, ${tone} ${n}%, white)`;
+  const tint=(tone,n)=>`color-mix(in srgb, ${tone} ${n}%, var(--tile-base))`;
   const paint=palette.length>1?`linear-gradient(110deg,${palette.map(c=>tint(c,8)).join(',')})`:
     `radial-gradient(ellipse at 50% 50%,${tint(palette[0],9)},${tint(palette[0],5.5)})`;
   const art=window.siteIcon(host)||`<span class="initial">${esc(Array.from(title)[0]?.toUpperCase())}</span>`;
@@ -130,82 +219,103 @@ window.sampleBookmark=(host,title)=>{
   const art=tileArt(host,title);
   return `<div class="tile" style="${art.style}"><div class="sample">${art.content}</div></div>`;
 };
-function tile(item){
+function tile(entry){
+  const item=bookOf(entry);
   const safe=web(item.url);
   if(!safe)return '';
   const art=tileArt(domain(safe),item.title);
-  return `<div class="tile" style="${art.style}" draggable="true" data-book="${item.id}">
+  return `<div class="tile" style="${art.style}" draggable="true" data-book="${entry.id}">
     <a href="${esc(safe)}" draggable="false" title="${esc(item.title)} · ${esc(safe)}" target="_blank" rel="noopener noreferrer">${art.content}</a>
-    ${button('bookMenu','dots','管理书签',item.id,'icon more')}</div>`;
+    ${button('bookMenu','dots',t('管理书签'),entry.id,'icon more')}</div>`;
 }
-const bookActions = ()=>`<div class="sub-actions">${button('book','plus','添加书签','','action primary')}</div>`;
+const bookActions = ()=>`<div class="sub-actions">
+  ${future?'':button('category','folder',t('新建分类'),'','action')}
+  ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
 function bookList(full){
-  const showing=db.groups.filter(g=>!full||!filter||g.id===filter).map(g=>({...g,items:g.items.filter(b=>match(b.title,b.url,g.name))})).filter(g=>g.items.length||!term);
+  const groups=displayGroups();
+  const showing=groups.filter(g=>!full||!filter||g.id===filter).map(g=>({...g,items:(usesLocalOrder(g)?localEntries(g):g.items).filter(entry=>{
+    const b=bookOf(entry);
+    return match(b.title,b.url,g.name);
+  })})).filter(g=>g.items.length||!term);
   const groupBlocks=showing.map((g,i)=>{
     const folded=!term&&collapsed.has(g.id);
     const simplify=!i&&!full;
     return `<section class="chunk" data-group="${g.id}">
       <div class="head">
-        <button class="title" data-do="fold" data-id="${g.id}" aria-expanded="${!folded}" draggable="${!term&&!filter}" title="${esc(g.name)} · 拖动标题调整分类顺序">
+        <button class="title" data-do="fold" data-id="${g.id}" aria-expanded="${!folded}" draggable="${!term&&!filter}" title="${esc(g.name)} · ${t('拖动标题调整分类顺序')}">
           <h2>${esc(g.name)}</h2>${icon(g.glyph)}<span class="fold" style="${folded?'opacity:1;transform:rotate(-90deg)':''}">${icon('down')}</span>
         </button>
         <div class="sub-actions"><div class="minor">
-          ${simplify?'':button('quickAdd','plus','添加到此分类',g.id)}
-          ${button('catMenu','dots','管理分类',g.id)}</div>${simplify?bookActions():''}</div>
+          ${simplify?'':button('quickAdd','plus',t('添加到此分类'),g.id)}
+          ${button('catMenu','dots',t('管理分类'),g.id)}</div>${simplify?bookActions():''}</div>
       </div>
-      <div class="tiles" ${folded?'hidden':''}>${g.items.map(tile).join('')||button('quickAdd','','添加第一条书签',g.id,'empty')}</div>
+      <div class="tiles" ${folded?'hidden':''}>${g.items.map(tile).join('')||button('quickAdd','',t('添加第一条书签'),g.id,'empty')}</div>
     </section>`;
   }).join('');
-  return `<div class="board ${full?'full':''}">${full?`<div class="head"><h1>我的书签</h1>${bookActions()}</div><div class="filters">
-    ${[{name:'全部',id:''},...db.groups].map(g=>button('filter','',g.name,g.id,'filter'+(g.id===filter?' active':''))).join('')}
-    ${button('category','plus','新建分类')}</div>`:''}
-    ${groupBlocks || '<div class="empty">没有匹配的书签</div>'}
-    ${!term&&!full?button('category','plus','新建分类','','create-cat'):''}
+  return `<div class="board ${full?'full':''}">${full?`${future?`<div class="head"><h1>${t('我的书签')}</h1>${bookActions()}</div>`:''}
+    <div class="book-tools"><div class="filters">
+    ${[{name:t('全部'),id:''},...groups].map(g=>button('filter','',g.name,g.id,'filter'+(g.id===filter?' active':''))).join('')}
+    ${future?button('category','plus',t('新建分类')):''}</div>${future?'':bookActions()}</div>`:''}
+    ${groupBlocks || `<div class="empty">${t('没有匹配的书签')}</div>`}
+    ${!term&&!full?button('category','plus',t('新建分类'),'','create-cat'):''}
     </div>`;
 }
 function tasks(full){
   const visible=db.tasks.filter(t=>match(t.title,t.url)&&(!full||taskFilter==='全部'||(taskFilter==='已完成')===t.done));
   const list=full?visible:visible.slice(0,4);
-  const heading=full?'待办清单':'今日待办';
+  const heading=full?t('待办清单'):t('今日待办');
   return `<section class="${full?'board full':'panel'}"><div class="head">
     <div class="heading">${icon('todos')}<h2>${heading}</h2><span class="chip">${db.tasks.filter(t=>t.done).length}/${db.tasks.length}</span></div>
-    ${button('task','plus','添加待办','',full?'action primary':'icon')}</div>
-    ${full?`<div class="filters">${['全部','未完成','已完成'].map(v=>button('taskFilter','',v,v,'filter'+(v===taskFilter?' active':''))).join('')}</div>`:''}
-    <div>${list.map(t=>`<div class="todo ${t.done?'checked':''}" data-task="${t.id}" draggable="true">
-      <button data-do="check" data-id="${t.id}" class="check" role="checkbox" aria-checked="${t.done}" aria-label="${t.done?'取消完成':'完成待办'}">${t.done?icon('check'):''}</button>
-      <button data-do="task" data-id="${t.id}" class="task-text">${esc(t.title)}</button>
-      ${t.url&&web(t.url)?`<a href="${esc(web(t.url))}" target="_blank" rel="noopener noreferrer" class="icon" title="打开关联网页" aria-label="打开关联网页">${icon('open')}</a>`:''}
-      ${t.flag&&!t.done?`<span class="flag" title="重要">${icon('flag')}</span>`:''}</div>`).join('')||'<div class="empty">暂无匹配的待办</div>'}</div>
-    ${full?'':button('view','','全部待办','todos','more-link').replace('</button>',icon('right')+'</button>')}</section>`;
+    ${button('task','plus',t('添加待办'),'',full?'action primary':'icon')}</div>
+    ${full?`<div class="filters">${['全部','未完成','已完成'].map(v=>button('taskFilter','',t(v),v,'filter'+(v===taskFilter?' active':''))).join('')}</div>`:''}
+    <div>${list.map(task=>`<div class="todo ${task.done?'checked':''}" data-task="${task.id}" draggable="true">
+      <button data-do="check" data-id="${task.id}" class="check" role="checkbox" aria-checked="${task.done}" aria-label="${task.done?t('取消完成'):t('完成待办')}">${task.done?icon('check'):''}</button>
+      <button data-do="task" data-id="${task.id}" class="task-text">${esc(task.title)}</button>
+      ${task.url&&web(task.url)?`<a href="${esc(web(task.url))}" target="_blank" rel="noopener noreferrer" class="icon" title="${t('打开关联网页')}" aria-label="${t('打开关联网页')}">${icon('open')}</a>`:''}
+      ${task.flag&&!task.done?`<span class="flag" title="${t('重要')}">${icon('flag')}</span>`:''}</div>`).join('')||`<div class="empty">${t('暂无匹配的待办')}</div>`}</div>
+    ${full?'':button('view','',t('全部待办'),'todos','more-link').replace('</button>',icon('right')+'</button>')}</section>`;
 }
 function notes(full){
   const visible=db.notes.filter(n=>match(n.title,n.body)).sort((a,b)=>Number(b.pin)-Number(a.pin));
   return `<section class="${full?'board full':'panel'}"><div class="head">
-    <div class="heading">${icon('notes')}<h2>随手便签</h2></div>${button('note','plus','添加便签','',full?'action primary':'icon')}</div>
+    <div class="heading">${icon('notes')}<h2>${t('随手便签')}</h2></div>${button('note','plus',t('添加便签'),'',full?'action primary':'icon')}</div>
     <div class="notes">${(full?visible:visible.slice(0,2)).map(n=>`<button class="note" data-do="note" data-id="${n.id}" style="--note:${colors[n.color]}">
-      <strong>${esc(n.title)}</strong>${n.pin?icon('pin'):''}<span class="note-text">${esc(n.body)}</span><small>${esc(n.date)}</small></button>`).join('')||'<div class="empty">暂无匹配的便签</div>'}</div>
-    ${!full&&visible.length>2?button('view','right','全部便签','notes','more-link'):''}</section>`;
+      <strong>${esc(n.title)}</strong>${n.pin?icon('pin'):''}<span class="note-text">${esc(n.body)}</span><small>${esc(n.date)}</small></button>`).join('')||`<div class="empty">${t('暂无匹配的便签')}</div>`}</div>
+    ${!full&&visible.length>2?button('view','right',t('全部便签'),'notes','more-link'):''}</section>`;
 }
 function render(){
   const guide=view==='guide';
-  document.title='页栈 · '+labels[view];
-  $('#nav').innerHTML=['home','books','todos','notes'].map(k=>button('view',k,labels[k],k,k===view?'active':'')).join('');
-  $('#tools').innerHTML=button('sync',db.synced?'cloud':'computer',db.synced?'模拟同步':'本地模式','','link-button')+
-    '<span class="rule"></span>'+button('settings','settings','设置');
+  document.title=(i18n.locale==='zh-CN'?'页栈':'PageLodge')+' · '+t(labels[view]);
+  document.body.classList.toggle('bookmarks-only',!future);
+  $('.brand').dataset.id=future?'home':'books';
+  $('.brand').setAttribute('aria-label',future?t('返回工作台'):t('返回书签'));
+  $('.scene').setAttribute('aria-label',future?t('时间和搜索'):t('筛选书签'));
+  $('.time-line').hidden=!future;
+  $('#book-title').hidden=future;
+  $('#book-title').textContent=t('我的书签');
+  $('footer span').textContent=t('页栈 · 交互原型');
+  storageNotice();
+  $('#nav').hidden=!future;
+  $('#nav').setAttribute('aria-label',t('浏览工作台'));
+  if(future)$('#nav').innerHTML=['home','books','todos','notes'].map(k=>button('view',k,t(labels[k]),k,k===view?'active':'')).join('');
+  const syncLabel=db.demoIssue?t('模拟暂停'):db.synced?t('模拟同步'):t('本地模式');
+  $('#tools').innerHTML=button('sync',db.synced?'cloud':'computer',syncLabel,'','link-button')+
+    '<span class="rule"></span>'+button('settings','settings',t('设置'));
   $('.scene').hidden=guide;
   document.body.classList.toggle('compact',db.compact);
   $('.scenery').hidden=!db.landscape;
-  query.placeholder=view==='home'?'搜索书签、待办和便签':view==='books'?'搜索书签、网址和分类':'搜索'+labels[view];
+  query.placeholder=({home:t('搜索书签、待办和便签'),todos:t('搜索待办'),notes:t('搜索便签')})[view]||t('搜索书签、网址和分类');
+  query.setAttribute('aria-label',query.placeholder);
   if(guide)window.renderGuide(area,previewLogo,id=>{previewLogo=id;render()});
   else area.innerHTML=view==='home'?`<div class="desk">${bookList(false)}<aside class="side">${tasks(false)}${notes(false)}</aside></div>`:
     view==='books'?bookList(true):view==='todos'?tasks(true):notes(true);
 }
 
-function modal(title,body,onSubmit,submitLabel='保存',left=''){
+function modal(title,body,onSubmit,submitLabel=t('保存'),left='',cancelLabel=''){
   dialog.innerHTML=`<form>
-    <div class="head"><h2 id="dialog-title">${esc(title)}</h2>${button('close','x','关闭')}</div>
+    <div class="head"><h2 id="dialog-title">${esc(title)}</h2>${cancelLabel?'':button('close','x',t('关闭'))}</div>
     ${body}<div class="error" role="alert" hidden></div>
-    ${onSubmit?`<div class="dialog-actions">${left}${button('close','','取消','','action')}<button type="submit" class="action primary">${esc(submitLabel)}</button></div>`:''}
+    ${onSubmit?`<div class="dialog-actions">${left}${button('close','',cancelLabel||t('取消'),'','action')}<button type="submit" class="action primary">${esc(submitLabel)}</button></div>`:''}
   </form>`;
   const form=dialog.querySelector('form');
   form.onsubmit=e=>{
@@ -224,130 +334,457 @@ function invalid(text){
 const field=(label,name,value='',placeholder='',focus=false)=>`<label class="field">${label}
   <input name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${focus?'autofocus':''}></label>`;
 const checkbox=(name,label,on)=>`<label class="inline-check"><input type="checkbox" name="${name}" ${on?'checked':''}>${label}</label>`;
-function categories(label,selected,omit){
-  return `<label class="field">${label}<select name="group">${db.groups.filter(g=>g.id!==omit).map(g=>
+function categories(label,selected,options=displayGroups()){
+  return `<label class="field">${label}<select name="group">${options.map(g=>
     `<option value="${g.id}" ${g.id===selected?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>`;
 }
 function clearSearch(){query.value='';term=''}
-function editBook(id,category){
-  const source=owner(id), item=source&&find(source.items,id);
-  const form=modal(item?'编辑书签':'添加书签',
-    field('网址','url',item?.url,'例如 example.com',true)+field('名称','title',item?.title,'留空时使用网站域名')+
-    categories('所属分类',source?.id||category||filter),data=>{
-      const url=web(data.get('url'));
-      if(!url)return invalid('请填写有效的网页地址，支持 HTTP 和 HTTPS。');
-      const dest=group(data.get('group'));
+const containsUrl=(g,url,except)=>g.items.some(entry=>entry!==except&&bookOf(entry).url===url);
+function addCopy(id){
+  const item=bookOf(find(owner(id).items,id));
+  const targets=displayGroups().filter(g=>!containsUrl(g,item.url));
+  if(!targets.length)return toast(t('所有分类都已有这个网址'));
+  modal(t('添加副本'),`<p>${esc(item.title)}</p><p class="notice">${t('各分类共用名称、网址和图标，排列顺序各自独立。仅列出还没有这个网址的分类。')}</p>`+
+    categories(t('目标分类'),null,targets),data=>{
+      const dest=find(targets,data.get('group'));
+      if(!dest||containsUrl(dest,item.url))return invalid(t('请选择尚无这个网址的其他分类。'));
       change(()=>{
-        const entry=item||{id:uid()};
-        Object.assign(entry,{title:data.get('title').trim()||domain(url),url});
+        dest.items.push({id:uid(),bookId:item.id});
+        clearSearch();if(filter)filter=dest.id;
+        collapsed.delete(dest.id);
+      },t('已添加副本到「{0}」',dest.name),true);
+    },t('添加副本'));
+}
+const categoryNames=groups=>groups.map(g=>i18n.locale==='en'?'“'+g.name+'”':'「'+g.name+'」').join(t('、'));
+function editBook(id,category){
+  const source=owner(id), entry=source&&find(source.items,id);
+  const item=entry&&bookOf(entry);
+  const linked=item?groupsFor(item.id):[];
+  const mixed=linked.some(participates)&&linked.some(g=>!participates(g));
+  const form=modal(item?t('编辑书签'):t('添加书签'),
+    (linked.length>1?`<p class="notice">${t('{0}共用名称和网址。',esc(categoryNames(linked)))}${mixed?t('这条书签也在已勾选的分类中，从任一入口改名或改网址都会参与同步。'):''}${t('更换分类只移动当前入口。')}</p>`:'')+
+    field(t('网址'),'url',item?.url,t('例如 example.com'),true)+field(t('名称'),'title',item?.title,t('留空时使用网站域名'))+
+    categories(t('所属分类'),source?.id||category||filter),data=>{
+      const url=web(data.get('url'));
+      if(!url)return invalid(t('请填写有效的网页地址，支持 HTTP 和 HTTPS。'));
+      const dest=group(data.get('group'));
+      const byUrl=booksByUrl(),existing=byUrl.get(url);
+      if(item&&existing&&existing!==item){
+        const used=groupsFor(existing.id);
+        const names=categoryNames(used);
+        const hint=used.length<db.groups.length?t('如需在其他分类中使用，请从「{0}」添加副本。',existing.title):t('请检查输入的网址。');
+        form.elements.url.focus();
+        return invalid(t('该网址已存在于{0}。',names)+hint);
+      }
+      if(containsUrl(dest,url,entry)||entry&&source!==dest&&containsUrl(dest,item.url))return invalid(t('这个分类已包含该书签，请选择其他分类。'));
+      const title=data.get('title').trim()||domain(url);
+      change(()=>{
+        if(item)Object.assign(item,{title,url});
         if(source!==dest){
-          if(source)source.items=source.items.filter(b=>b!==item);
-          dest.items.push(entry);
+          if(source)source.items=source.items.filter(e=>e!==entry);
+          dest.items.push(entry||makeEntry(db,byUrl,title,url));
         }
         clearSearch();if(filter)filter=dest.id;
         collapsed.delete(dest.id);
-      },item?'书签已更新':'书签已添加');
+      },item?t('书签已更新'):existing?t('已添加副本，沿用原书签名称'):t('书签已添加'),true);
     });
   const {url,title}=form.elements;
   url.onblur=()=>{if(!title.value.trim()&&web(url.value))title.value=domain(web(url.value))};
 }
 function editCategory(id){
   const g=group(id);
-  modal(g?'重命名分类':'新建分类',field('分类名称','title',g?.name,'例如 资料查阅',true),data=>{
+  modal(g?t('重命名分类'):t('新建分类'),field(t('分类名称'),'title',g?.name,t('例如 资料查阅'),true),data=>{
     const name=data.get('title').trim();
-    if(!name)return invalid('请填写分类名称。');
-    if(db.groups.some(other=>other!==g&&other.name===name))return invalid('已有同名分类，请换一个名称。');
+    if(!name)return invalid(t('请填写分类名称。'));
+    if(db.groups.some(other=>other!==g&&other.name===name))return invalid(t('已有同名分类，请换一个名称。'));
     change(()=>{
       if(g)g.name=name;
       else{db.groups.push({id:uid(),name,glyph:'folder',items:[]});filter=''}
       clearSearch();
-    },g?'分类名称已更新':'已新建分类');
+    },g?t('分类名称已更新'):t('已新建分类'));
   });
 }
 function removeCategory(id){
   const g=group(id);
-  if(db.groups.length===1)return toast('请先新建一个分类，再移除最后一个分类');
+  const targets=displayGroups().filter(other=>other!==g);
+  if(!targets.length)return toast(t('请先新建一个分类，再移除最后一个分类'));
   const count=g.items.length;
-  modal('删除分类',`<p>确定删除「${esc(g.name)}」吗？</p>`+
-    (count?`<p class="notice">其中的 ${count} 条书签会保留并移入以下分类。</p>`+categories('移到',null,id):''),data=>{
+  function entriesToMove(target){
+    const urls=new Set(target.items.map(entry=>bookOf(entry).url));
+    return g.items.filter(entry=>!urls.has(bookOf(entry).url));
+  }
+  const form=modal(t('删除分类'),`<p>${t('确定删除「{0}」吗？',esc(g.name))}</p>`+
+    (count?categories(t('将其中的 {0} 条书签移到',count),null,targets)+'<p class="notice" role="status"></p>':''),data=>{
+      const target=find(targets,data.get('group'));
+      if(count&&!target)return invalid(t('请选择其他分类来接收书签。'));
       change(()=>{
-        if(count)group(data.get('group')).items.push(...g.items);
+        if(count){
+          const moving=entriesToMove(target);
+          if(db.deviceOrders?.[target.id]){
+            const ids=new Set(moving.map(e=>e.id));
+            db.deviceOrders[target.id].push(...localEntries(g).filter(e=>ids.has(e.id)).map(e=>e.id));
+          }
+          target.items.push(...moving);
+        }
         db.groups=db.groups.filter(other=>other!==g);
         collapsed.delete(id);filter='';
-      },'分类已删除',true);
-    },count?'移动并删除':'删除分类');
+      },t('分类已删除'),true);
+    },t('确认删除分类'));
+  if(!count)return;
+  const select=form.elements.group;
+  function preview(){
+    const added=entriesToMove(group(select.value)).length;
+    const merged=count-added;
+    form.querySelector('.notice').textContent=[
+      merged&&t('{0} 条重复书签将自动合并，保留目标分类中的原位置。',merged),
+      added&&t('{0} 条书签将按原顺序追加到末尾。',added)
+    ].filter(Boolean).join('');
+  }
+  select.onchange=preview;
+  preview();
 }
-const removeButton=(act,id)=>id?button(act,'trash','删除',id,'link-button danger left'):'';
+const removeButton=(act,id)=>id?button(act,'trash',t('删除'),id,'link-button danger left'):'';
 function editTask(id,source={}){
   const task=find(db.tasks,id), value=task||source;
-  modal(task?'编辑待办':'添加待办',
-    field('待办事项','title',value.title,'需要完成什么？',true)+field('关联网址（可选）','url',value.url,'例如 example.com')+
-    checkbox('flag','标为重要',value.flag),data=>{
+  modal(task?t('编辑待办'):t('添加待办'),
+    field(t('待办事项'),'title',value.title,t('需要完成什么？'),true)+field(t('关联网址（可选）'),'url',value.url,t('例如 example.com'))+
+    checkbox('flag',t('标为重要'),value.flag),data=>{
       const title=data.get('title').trim(),input=data.get('url').trim(),url=input?web(input):'';
-      if(!title)return invalid('请填写待办事项。');
-      if(input&&!url)return invalid('请检查关联网址，支持 HTTP 和 HTTPS。');
+      if(!title)return invalid(t('请填写待办事项。'));
+      if(input&&!url)return invalid(t('请检查关联网址，支持 HTTP 和 HTTPS。'));
       change(()=>{
         const next={title,url,flag:data.has('flag')};
         if(task)Object.assign(task,next);
         else db.tasks.unshift({id:uid(),done:false,...next});
         taskFilter='全部';clearSearch();
-      },task?'待办已更新':'已添加到待办清单');
-    },'保存',removeButton('deleteTask',id));
+      },task?t('待办已更新'):t('已添加到待办清单'));
+    },t('保存'),removeButton('deleteTask',id));
 }
 function editNote(id){
   const note=find(db.notes,id);
   const color=note?.color||'杏黄';
-  const swatches=Object.entries(colors).map(([name,value])=>`<label style="--note:${value}" title="${name}">
-    <input type="radio" name="color" aria-label="${name}" value="${name}" ${name===color?'checked':''}></label>`).join('');
-  const form=modal(note?'编辑便签':'添加便签',
-    field('标题','title',note?.title,'一句话概括',true)+
-    `<label class="field">内容<textarea name="body" placeholder="写下你的想法">${esc(note?.body)}</textarea></label>
-    <div class="setting"><div class="swatches" style="margin-top:0">${swatches}</div>${checkbox('pin','置顶',note?.pin)}</div>`+
-    (note?button('noteToTask','todos','转为待办',id,'link-button'):''),data=>{
+  const swatches=Object.entries(colors).map(([name,value])=>`<label style="--note:${value}" title="${t(name)}">
+    <input type="radio" name="color" aria-label="${t(name)}" value="${name}" ${name===color?'checked':''}></label>`).join('');
+  const form=modal(note?t('编辑便签'):t('添加便签'),
+    field(t('标题'),'title',note?.title,t('一句话概括'),true)+
+    `<label class="field">${t('内容')}<textarea name="body" placeholder="${t('写下你的想法')}">${esc(note?.body)}</textarea></label>
+    <div class="setting"><div class="swatches" style="margin-top:0">${swatches}</div>${checkbox('pin',t('置顶'),note?.pin)}</div>`+
+    (note?button('noteToTask','todos',t('转为待办'),id,'link-button'):''),data=>{
       const body=data.get('body').trim(),title=data.get('title').trim()||body.split('\n')[0];
-      if(!title)return invalid('请填写标题或内容。');
+      if(!title)return invalid(t('请填写标题或内容。'));
       change(()=>{
         const next={title,body,color:data.get('color'),date:today(),pin:data.has('pin')};
         if(note)Object.assign(note,next);
         else db.notes.unshift({id:uid(),...next});
         clearSearch();
-      },note?'便签已更新':'便签已添加');
-    },'保存',removeButton('deleteNote',id));
+      },note?t('便签已更新'):t('便签已添加'));
+    },t('保存'),removeButton('deleteNote',id));
   const convert=form.querySelector('[data-do="noteToTask"]');
   if(convert)convert.onclick=()=>{
     const data=new FormData(form);
     const title=data.get('title').trim()||data.get('body').trim().split('\n')[0];
-    if(!title)return invalid('请填写标题或内容。');
+    if(!title)return invalid(t('请填写标题或内容。'));
     form.requestSubmit();
     editTask(null,{title});
   };
 }
 function importBooks(){
-  window.openBookmarkImport({modal,db,esc,icon,commit(items){
-    const names=new Map(db.groups.map(g=>[g.name,g]));
+  window.openBookmarkImport({modal,db,esc,icon,unfiledName:sampleName('待整理'),commit(items){
+    const names=new Map(db.groups.map(g=>[g.name,g])),byUrl=booksByUrl();
     change(()=>{
       for(const {title,url,folder} of items){
         if(!names.has(folder)){
           const g={id:uid(),name:folder,glyph:'folder',items:[]};
           db.groups.push(g);names.set(folder,g);
         }
-        names.get(folder).items.push({id:uid(),title,url});
+        names.get(folder).items.push(makeEntry(db,byUrl,title,url));
       }
       clearSearch();collapsed.clear();filter='';view='books';
-    },`已导入 ${items.length} 条书签`,true);
+    },t('已导入 {0} 条书签',items.length),true);
   }});
 }
+const settingRow=(act,glyph,label,id='')=>`<button class="setting" type="button" data-do="${act}" data-id="${id}"><span class="row">${icon(glyph)}${label}</span>${icon('right')}</button>`;
 function settings(){
-  const row=(act,glyph,label,id='')=>`<button class="setting" type="button" data-do="${act}" data-id="${id}"><span class="row">${icon(glyph)}${label}</span>${icon('right')}</button>`;
   const toggle=(name,label,checked)=>`<label class="setting">${label}<input type="checkbox" name="${name}" ${checked?'checked':''}></label>`;
-  const form=modal('设置',toggle('landscape','显示江南水乡插画',db.landscape)+toggle('compact','紧凑书签',db.compact)+
-    row('view','guide','设计规范','guide')+row('import','import','导入 Chrome 书签')+row('sync','computer','同步演示')+
-    row('reset','undo','恢复示例数据')+'<p class="notice">这是本地原型，书签、待办和便签仅保存在此浏览器。请使用测试数据。</p>');
-  form.onchange=({target})=>change(()=>db[target.name]=target.checked);
+  const languages=Object.entries(i18n.languageNames).map(([value,label])=>
+    `<option lang="${value}" value="${value}" ${i18n.locale===value?'selected':''}>${label}</option>`).join('');
+  const modes=[['light',t('浅色')],['dark',t('深色')],['system',t('跟随系统')]];
+  const appearance=modes.map(([value,label])=>
+    `<label><input type="radio" name="theme" value="${value}" ${i18n.theme===value?'checked':''}><span>${label}</span></label>`).join('');
+  const form=modal(t('设置'),
+    `<label class="setting language">${t('界面语言')}<select name="language">${languages}</select></label>
+     <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
+    toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
+    settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
+    settingRow('view','guide',t('设计规范'),'guide')+settingRow('sync','computer',t('同步演示'))+
+    settingRow('reset','undo',t('恢复示例数据'))+`<p class="notice">${future?t('这是本地原型，书签、待办和便签仅保存在此浏览器。请使用测试数据。'):t('这是本地原型，书签仅保存在此浏览器。请使用测试数据。')}</p>`);
+  form.onchange=({target})=>{
+    if(target.name!=='language'&&target.name!=='theme')return change(()=>db[target.name]=target.checked);
+    const saved=i18n.setPreference(target.name,target.value);
+    if(target.name==='language'){
+      // 仅在从未修改的演示页重建示例，已保存的书签、分类和导入记录原样保留。
+      if(pristine){
+        const index=db.groups.findIndex(g=>g.id===filter);
+        db=linkBookmarks(seed());
+        filter=db.groups[index]?.id||'';
+        collapsed.clear();
+      }
+      if(future)clock();
+      render();
+      settings();
+      dialog.querySelector('[name=language]').focus();
+    }
+    if(!saved)invalid(t('仅本次页面有效，无法保存偏好'));
+  };
+}
+function syncGroupList(){
+  const groups=displayGroups().map(g=>`<label class="sync-group">
+    <input type="checkbox" name="included" value="${esc(g.id)}" ${participates(g)?'checked':''}>
+    <span class="ellipsis" title="${esc(g.name)}">${esc(g.name)}</span><span class="muted">${t('{0} 条',g.items.length)}</span>
+  </label>`).join('');
+  return `
+    <div class="sync-heading"><strong id="sync-group-title">${t('同步分类')}</strong><span class="muted" role="status"></span></div>
+    <div class="sync-groups" role="group" aria-labelledby="sync-group-title">${groups}</div>`;
+}
+function selectedGroups(form){
+  const ids=new Set(new FormData(form).getAll('included'));
+  form.querySelector('.sync-heading [role=status]').textContent=t('已选 {0} / {1}',ids.size,db.groups.length);
+  return ids;
+}
+function syncOptions(){
+  const form=modal(t('同步设置'),`
+    <fieldset class="sync-order"><legend>${t('分类和书签的显示顺序')}</legend>
+      <label><input type="radio" name="order" value="shared" ${db.independentOrder?'':'checked'}>
+        <span>${t('共享排序')}<small>${t('同步已勾选分类和分类内的书签顺序')}</small></span></label>
+      <label><input type="radio" name="order" value="local" ${db.independentOrder?'checked':''}>
+        <span>${t('本机独立排序')}<small>${t('分类和书签的顺序只保存在这台设备')}</small></span></label>
+    </fieldset>
+    ${syncGroupList()}
+    <p class="muted">${t('取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称和网址仍会同步。')}</p>
+    <p class="notice">${t('这些设置只保存在本机。原型不会连接 Google。')}</p>`,data=>{
+      const selected=new Set(data.getAll('included'));
+      change(()=>{
+        db.independentOrder=data.get('order')==='local';
+        db.excludedGroups=db.groups.filter(g=>!selected.has(g.id)).map(g=>g.id);
+      },t('同步设置已保存在本机'));
+    },t('保存设置'));
+  form.onchange=()=>selectedGroups(form);
+  selectedGroups(form);
+}
+// 用独立的示例表格演示首次连接。只生成预览，不把示例数据写回本地书签。
+function firstMergePreview(cloud,local){
+  const titles=new Map(),groups=new Map();
+  // 先收齐云端名称，避免同一网址在本机的其他分类中改名。
+  for(const {name,items} of [...cloud,...local]){
+    if(!groups.has(name))groups.set(name,new Set());
+    const urls=groups.get(name);
+    for(const {url,title} of items){
+      if(!titles.has(url))titles.set(url,title);
+      urls.add(url);
+    }
+  }
+  return {titles,groups};
+}
+// 只比对同一条书签的内容。各分类的入口与排序单独处理。
+function mergeBookmarkEdits(base,office,home){
+  const merged={},conflicts=[];
+  for(const key of ['title','url']){
+    if(office[key]===home[key]||home[key]===base[key])merged[key]=office[key];
+    else if(office[key]===base[key])merged[key]=home[key];
+    else conflicts.push(key);
+  }
+  return {merged,conflicts};
+}
+function editSyncDemo(scenario){
+  const base={title:'Gmail',url:'https://mail.google.com/'};
+  const office={...base,title:t('公司邮箱')};
+  if(scenario==='both')office.url='https://mail.google.com/mail/u/1/';
+  const home={title:scenario==='auto'?base.title:t('工作邮箱'),url:'https://mail.google.com/mail/u/0/'};
+  const {merged,conflicts}=mergeBookmarkEdits(base,office,home);
+  const labels={title:t('名称').toLowerCase(),url:t('网址')};
+  function result(){
+    modal(t('合并结果演示'),
+      `<p>${conflicts.length?t('已按你的选择合并书签。'):t('办公电脑改了名称，家用电脑改了网址，两项已自动合并。')}</p>
+       <div class="notice"><strong>${esc(merged.title)}</strong><p>${esc(merged.url)}</p></div>
+       <p class="muted">${t('仅使用示例数据，当前书签保持原样。')}</p>`);
+  }
+  if(!conflicts.length)return result();
+  const fields=conflicts.map(key=>`<fieldset class="edit-choice">
+    <legend>${t('保留哪个{0}？',labels[key])}</legend>
+    <label class="inline-check"><input type="radio" name="${key}" value="office">${t('办公电脑')} · ${esc(office[key])}</label>
+    <label class="inline-check"><input type="radio" name="${key}" value="home">${t('家用电脑')} · ${esc(home[key])}</label>
+  </fieldset>`).join('');
+  const note=merged.url?`<p class="notice">${t('家用电脑还修改了网址，将自动保留这项修改。')}<br>${esc(merged.url)}</p>`:'';
+  modal(t('编辑冲突演示'),`<p>${t('两台电脑都修改了「{0}」的{1}。',esc(base.title),conflicts.map(key=>labels[key]).join(t('和')))}</p>${fields}${note}`,data=>{
+    for(const key of conflicts){
+      if(!data.has(key))return invalid(t('请选择要保留的{0}。',labels[key]));
+      merged[key]=data.get(key)==='office'?office[key]:home[key];
+    }
+    result();
+    return false;
+  },t('确认选择'));
+}
+// 示例中办公电脑已删除书签，家用电脑离线后重新连接。
+function deleteSyncDemo(scenario){
+  const base={title:'Gmail',url:'https://mail.google.com/'};
+  const home=scenario==='edited'?{...base,title:t('工作邮箱')}:{...base};
+  const unchanged=home.title===base.title&&home.url===base.url;
+  function result(kept){
+    const summary=kept?t('两台电脑都保留「{0}」及其分类入口。',esc(kept.title)):t('两台电脑都已移除这条书签及其全部入口。');
+    modal(t('同步结果演示'),
+      (unchanged?`<p>${t('家用电脑只有未修改的旧副本，直接同步删除，无需选择。')}</p>`:'')+
+      `<p class="notice">${summary}</p><p class="muted">${t('仅使用示例数据，当前书签保持原样。')}</p>`);
+  }
+  if(unchanged)return result(null);
+  const form=modal(t('删除与修改冲突演示'),
+    `<p>${t('办公电脑删除了「{0}」，家用电脑在离线时将它改名为「{1}」。',esc(base.title),esc(home.title))}</p>
+     <p class="notice">${t('保留修改会在两台电脑上保留「{0}」。确认删除会移除这条书签及其全部入口。',esc(home.title))}</p>
+     <div class="dialog-actions">
+       <button type="button" class="action danger" name="discard">${t('确认删除')}</button>
+       <button type="button" class="action primary" name="keep">${t('保留修改')}</button>
+     </div>`);
+  form.elements.keep.onclick=()=>result(home);
+  form.elements.discard.onclick=()=>result(null);
+}
+// 演示中的序号代表已确认的云端写入先后，失败的尝试没有序号。
+function previewOrder(groupId,entries,writes){
+  let latest;
+  for(const write of writes){
+    if(write.groupId===groupId&&write.sequence>(latest?.sequence??0))latest=write;
+  }
+  if(!latest)return entries;
+  const active=new Set(entries);
+  const ordered=[...new Set(latest.order)].filter(id=>active.has(id));
+  const included=new Set(ordered);
+  let i=0;
+  return entries.map(id=>included.has(id)?ordered[i++]:id);
+}
+function orderSyncDemo(){
+  const office=[t('部署'),t('代码库'),t('文档'),t('测试')],home=[t('文档'),t('测试'),t('代码库'),t('部署')];
+  const form=modal(t('书签排序同步演示'),
+    `<p>${t('两台电脑都调整了「{0}」的顺序。',t('开发工具'))}</p>
+     <div class="notice">${t('办公电脑')}　${office.join(t('、'))}<br>${t('家用电脑')}　${home.join(t('、'))}</div>
+     <label class="field">${t('模拟同步情况')}<select name="sequence">
+       <option value="home">${t('办公电脑先成功，家用电脑后成功')}</option>
+       <option value="office">${t('家用电脑先成功，办公电脑后成功')}</option>
+       <option value="failed">${t('办公电脑成功，家用电脑随后同步失败')}</option>
+     </select></label>
+     <div class="notice" role="status"><strong>${t('同步后的顺序')}</strong><p></p><p></p></div>
+     <p class="muted">${t('各分类独立同步。此处只演示结果，实际同步时无需选择。')}</p>`);
+  function preview(){
+    const mode=form.elements.sequence.value;
+    const writes=[
+      {groupId:'tools',sequence:mode==='office'?2:1,order:office},
+      {groupId:'tools',sequence:mode==='failed'?null:mode==='office'?1:2,order:home},
+      {groupId:'daily',sequence:3,order:[t('日历'),t('邮箱')]}
+    ];
+    const tools=previewOrder('tools',office,writes);
+    const daily=previewOrder('daily',[t('邮箱'),t('日历')],writes);
+    const [toolsRow,dailyRow]=form.querySelectorAll('[role=status] p');
+    toolsRow.textContent=t('开发工具')+'　'+tools.join(t('、'));
+    dailyRow.textContent=t('日常办公')+'　'+daily.join(t('、'));
+  }
+  form.elements.sequence.onchange=preview;
+  preview();
+}
+// 此处只模拟检查结果，不读取表格，也不会用当前书签生成恢复副本。
+function recoveryDemo(){
+  const partial=()=>!db.groups.some(g=>g.items.length)||db.groups.some(g=>!participates(g));
+  if(!db.demoIssue)change(()=>db.demoIssue={partial:partial()});
+  const limited=db.demoIssue.partial||partial();
+  const form=modal(t('检测到云端数据异常'),
+    `<p>${t('示例表格中有书签缺失，未找到对应的删除记录。')}</p>
+     <p class="notice">${t('已暂停上传和接收。你可以继续整理本机书签，未同步的修改会保留。')}</p>
+     <label class="field">${t('原表状态（演示）')}<select name="result">
+       <option value="missing">${t('仍有记录缺失')}</option>
+       <option value="empty">${t('数据区被清空')}</option>
+       <option value="repaired">${t('原表已修复，校验通过')}</option>
+     </select></label>
+     ${limited?`<p class="muted">${t('本机只有部分分类或缺少数据。请先修复原表，再重新检查。')}</p>`:
+       `<label class="field">${t('重建条件（演示）')}<select name="backup">
+         <option value="unknown">${t('尚未核实副本是否完整')}</option>
+         <option value="denied">${t('缺少建表或写入权限')}</option>
+         <option value="verified">${t('已核实副本完整，具备权限')}</option>
+       </select></label>`}
+     <div class="dialog-actions">
+       <button type="button" class="action" name="rebuild" disabled>${t('重建云端数据')}</button>
+       <button type="button" class="action primary" name="recheck">${t('重新检查')}</button>
+     </div>`);
+  const {result,backup,rebuild,recheck}=form.elements;
+  function resume(message){
+    change(()=>delete db.demoIssue);
+    modal(t('模拟同步已恢复'),`<p>${message}</p><p class="muted">${t('本次演示没有访问 Google 表格或改动本机书签。')}</p>`);
+    return false;
+  }
+  form.onchange=()=>{
+    form.querySelector('.error').hidden=true;
+    rebuild.disabled=backup?.value!=='verified'||result.value==='repaired';
+  };
+  recheck.onclick=()=>{
+    if(result.value==='repaired')return resume(t('原表已通过检查，可以继续合并本机和云端的修改。'));
+    invalid(result.value==='empty'?t('数据区为空，无法确认删除原因。同步仍暂停。'):t('仍有记录缺失，同步仍暂停。'));
+  };
+  rebuild.onclick=()=>modal(t('确认重建云端数据？'),
+    `<p>${t('保留原表，用核实完整的副本另建新表。仅写入应同步的数据，核对无误后再恢复同步。')}</p>`+
+    `<p class="notice">${t('仅作模拟，不会创建真实文件。取消后同步仍暂停。')}</p>`,
+    ()=>resume(t('示例新表已通过核对，原表已保留。')),t('确认重建'));
 }
 function sync(){
-  modal('同步演示','<p>当前原型只使用本地数据。</p><p class="notice">切换可预览顶部的同步标志。此操作不会登录 Google、上传数据或读取浏览器书签。</p>',
-    ()=>change(()=>db.synced=!db.synced,'已切换演示状态'),db.synced?'返回本地模式':'模拟同步');
+  if(db.demoIssue)return recoveryDemo();
+  if(db.synced)return modal(t('同步演示'),`<p class="muted">${t('选择一组示例查看合并结果，当前书签不会改变。')}</p>`+
+    settingRow('editSyncDemo','check',t('不同字段自动合并'),'auto')+
+    settingRow('editSyncDemo','edit',t('同一字段出现冲突'),'conflict')+
+    settingRow('editSyncDemo','edit',t('名称和网址同时冲突'),'both')+
+    settingRow('deleteSyncDemo','trash',t('一端删除，另一端修改'),'edited')+
+    settingRow('deleteSyncDemo','trash',t('一端删除，另一端只有旧副本'),'unchanged')+
+    settingRow('orderSyncDemo','list',t('两台电脑同时排序'))+
+    settingRow('recoveryDemo','file',t('云端数据异常与恢复')),
+    ()=>change(()=>db.synced=false,t('已返回本地模式')),t('返回本地模式'));
+  const cloud=[
+    {name:sampleName('常用书签'),items:[{title:t('工作邮箱'),url:'https://mail.google.com/'},{title:t('项目主页'),url:'https://example.org/'}]},
+    {name:sampleName('开发工具'),items:[{title:t('代码仓库'),url:'https://github.com/'}]}
+  ];
+  const intro=`<p class="muted">${t('使用示例云端表格演示，不会登录 Google、上传数据或修改当前书签。')}</p>`;
+  const form=modal(t('首次连接 · 合并演示'),
+    syncGroupList()+
+    `<p class="counts"></p><p class="notice" role="status"></p>
+     <p class="merge-rule">${t('保留云端名称和顺序。同名分类合并，本机新增的书签按原顺序排在末尾，跨分类的入口都保留。')}</p>`+intro,
+    confirm,t('确认合并'),'',t('取消连接'));
+  // 勾选只影响当前预览，确认时才保存范围并进入模拟同步。
+  function preview(){
+    const ids=selectedGroups(form);
+    const excluded=db.groups.filter(g=>!ids.has(g.id));
+    const excludedNames=new Set(excluded.map(g=>g.name));
+    const remote=cloud.filter(g=>!excludedNames.has(g.name));
+    const local=db.groups.filter(g=>ids.has(g.id)).map(g=>({name:g.name,items:g.items.map(bookOf)}));
+    const count=groups=>new Set(groups.flatMap(g=>g.items.map(b=>b.url))).size;
+    const {titles,groups}=firstMergePreview(remote,local);
+    const here=count(local),there=count(remote);
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=!ids.size;
+    submit.textContent=here&&there?t('确认合并'):t('确认同步');
+    form.querySelector('.counts').textContent=ids.size?t('参与同步的书签中，本机有 {0} 条，云端有 {1} 条。',here,there):'';
+    form.querySelector('.merge-rule').hidden=!here||!there;
+    form.querySelector('.notice').textContent=!ids.size?t('未选择分类，不会上传。'):here&&there?
+      t('两边有 {0} 个相同网址，合并后共 {1} 条书签。',here+there-titles.size,titles.size):
+      t('确认后才会同步所选分类。');
+    return {titles,groups,excluded,ids};
+  }
+  function confirm(){
+    const {titles,groups,excluded,ids}=preview();
+    if(!ids.size)return false;
+    change(()=>{
+      db.synced=true;
+      db.excludedGroups=excluded.map(g=>g.id);
+    });
+    const rows=Array.from(groups,([name,urls])=>
+      `<div><strong>${esc(name)}</strong><p class="muted">${Array.from(urls,url=>esc(titles.get(url))).join(t('、'))||t('暂无书签')}</p></div>`).join('');
+    modal(t('合并结果演示'),`<p>${t('共 {0} 条书签，分布在 {1} 个分类中。',titles.size,groups.size)}</p><div class="file-list merge-list">${rows}</div>`+intro);
+    return false;
+  }
+  form.onchange=preview;
+  preview();
+  form.querySelector('[data-do=close]').focus();
 }
 
 let trigger;
@@ -362,12 +799,70 @@ function showMenu(anchor,items){
   menu.firstElementChild.focus({preventScroll:true});
 }
 function moveCategory(id,step){
-  const list=db.groups,i=list.indexOf(group(id));
-  if(i+step>=0&&i+step<list.length)change(()=>list.splice(i+step,0,...list.splice(i,1)));
+  const list=displayGroups().slice(),i=list.indexOf(group(id));
+  if(i+step<0||i+step>=list.length)return;
+  list.splice(i+step,0,...list.splice(i,1));
+  change(()=>saveGroupOrder(list));
 }
 function remove(list,id,msg){
   dialog.close();
   change(()=>list.splice(list.indexOf(find(list,id)),1),msg,true);
+}
+function deleteBook(id){
+  const current=owner(id),book=bookOf(find(current.items,id));
+  const groups=groupsFor(book.id);
+  function removeAll(){
+    hideToast();
+    const positions=groups.map(g=>{
+      const index=g.items.findIndex(e=>e.bookId===book.id);
+      const local=db.deviceOrders?.[g.id],localIndex=local?.indexOf(g.items[index].id);
+      return {groupId:g.id,index,entry:g.items[index],next:g.items[index+1]?.id,localIndex,localNext:local?.[localIndex+1]};
+    });
+    change(()=>{
+      for(const p of positions)group(p.groupId).items.splice(p.index,1);
+      delete db.books[book.id];
+    });
+    showDeletion(book,positions);
+  }
+  if(groups.length===1)return removeAll();
+  const others=esc(categoryNames(groups.filter(g=>g!==current)));
+  modal(t('同时删除这条书签？'),
+    `<p>${t('除了「{0}」，以下分类也在使用「{1}」。',esc(current.name),esc(book.title))}</p>
+     <p class="notice">${others}</p>
+     <p class="muted">${t('确认后，这条书签会从 {0} 个分类中一起删除。7 秒内可撤销。',groups.length)}</p>`,
+    removeAll,t('同时删除'),'',t('全都不删除'));
+}
+
+// 每次删除单独计时，只恢复受影响的入口，保留这段时间内的其他修改。
+function showDeletion(book,positions){
+  const notice=document.createElement('div');
+  notice.className='message deletion';
+  notice.innerHTML=`<span class="ellipsis">${t('已删除「{0}」',esc(book.title))}</span><button type="button" data-do="undo">${t('撤销')}</button>`;
+  $('#messages').append(notice);
+  const expires=Date.now()+7000;
+  const timer=setTimeout(()=>notice.remove(),7000);
+  notice.querySelector('button').onclick=e=>{
+    e.stopPropagation();
+    clearTimeout(timer);notice.remove();
+    if(Date.now()>=expires)return;
+    const existing=booksByUrl().get(book.url);
+    const destinations=positions.filter(p=>group(p.groupId));
+    if(!destinations.length)return toast(t('原分类已删除，无法恢复到原位置'));
+    change(()=>{
+      if(!existing)db.books[book.id]=book;
+      for(const p of destinations){
+        const g=group(p.groupId);
+        if(containsUrl(g,book.url))continue;
+        const next=g.items.findIndex(e=>e.id===p.next);
+        g.items.splice(next<0?p.index:next,0,{...p.entry,bookId:existing?.id||book.id});
+        const local=db.deviceOrders?.[g.id];
+        if(local){
+          const nextLocal=local.indexOf(p.localIndex===undefined?p.next:p.localNext);
+          local.splice(nextLocal<0?(p.localIndex??p.index):nextLocal,0,p.entry.id);
+        }
+      }
+    },t('已撤销删除'));
+  };
 }
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-do]');
@@ -378,26 +873,34 @@ document.addEventListener('click',e=>{
     case 'close':dialog.close();break;
     case 'view':dialog.close();previewLogo='a';setView(id);break;
     case 'settings':settings();break;
+    case 'syncOptions':syncOptions();break;
     case 'sync':sync();break;
+    case 'editSyncDemo':editSyncDemo(id);break;
+    case 'deleteSyncDemo':deleteSyncDemo(id);break;
+    case 'orderSyncDemo':orderSyncDemo();break;
+    case 'recoveryDemo':recoveryDemo();break;
     case 'reset':
-      modal('恢复示例数据','<p>将清除这份原型中导入和编辑的书签、分类、待办、便签及显示设置。浏览器原有书签不受影响。</p>',()=>{
-        change(()=>{db=seed();collapsed.clear();setView('home')},'已恢复示例数据',true);
-      },'确认恢复');break;
+      modal(t('恢复示例数据'),`<p>${future?t('将清除这份原型中导入和编辑的书签、分类、待办、便签及显示设置。浏览器原有书签不受影响。'):t('将重置本原型的书签、分类和显示设置。浏览器原有书签不受影响。')}</p>`,()=>{
+        document.querySelectorAll('.deletion').forEach(el=>el.remove());
+        change(()=>{db=linkBookmarks(seed());collapsed.clear();setView(future?'home':'books')},t('已恢复示例数据'),true);
+      },t('确认恢复'));break;
     case 'undo':undo?.();break;
     case 'filter':filter=id;render();break;
     case 'taskFilter':taskFilter=id;render();break;
     case 'fold':
-      if(term){toast('清空搜索后即可折叠分类');break}
+      if(term){toast(t('清空搜索后即可折叠分类'));break}
       if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
       render();area.querySelector(`[data-do="fold"][data-id="${id}"]`)?.focus({preventScroll:true});break;
     case 'category':editCategory(id);break;
-    case 'catMenu':
+    case 'catMenu':{
+      const groups=displayGroups();
       showMenu(target,[
-        ['quickAdd','plus','添加书签'],['category','edit','重命名分类'],
-        ...(group(id)!==db.groups[0]?[['moveUp','up','上移分类']]:[]),
-        ...(group(id)!==db.groups.at(-1)?[['moveDown','down','下移分类']]:[]),
-        ['deleteCategory','trash','删除分类']
+        ['quickAdd','plus',t('添加书签')],['category','edit',t('重命名分类')],
+        ...(group(id)!==groups[0]?[['moveUp','up',t('上移分类')]]:[]),
+        ...(group(id)!==groups.at(-1)?[['moveDown','down',t('下移分类')]]:[]),
+        ['deleteCategory','trash',t('删除分类')]
       ]);break;
+    }
     case 'moveUp':moveCategory(id,-1);break;
     case 'moveDown':moveCategory(id,1);break;
     case 'deleteCategory':removeCategory(id);break;
@@ -405,16 +908,18 @@ document.addEventListener('click',e=>{
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;
     case 'bookMenu':
-      showMenu(target,[['book','edit','编辑书签'],['bookToTask','todos','添加到待办'],['deleteBook','trash','删除书签']]);break;
-    case 'bookToTask':editTask(null,find(owner(id).items,id));break;
-    case 'deleteBook':remove(owner(id).items,id,'书签已删除');break;
+      showMenu(target,[['book','edit',t('编辑书签')],['copyBook','copy',t('添加副本')],...(future?[['bookToTask','todos',t('添加到待办')]]:[]),
+        ['deleteBook','trash',t('删除书签')]]);break;
+    case 'copyBook':addCopy(id);break;
+    case 'bookToTask':editTask(null,bookOf(find(owner(id).items,id)));break;
+    case 'deleteBook':deleteBook(id);break;
     case 'task':editTask(id);break;
     case 'check':
       change(()=>{const item=find(db.tasks,id);item.done=!item.done});
       area.querySelector(`[data-do="check"][data-id="${id}"]`)?.focus({preventScroll:true});break;
-    case 'deleteTask':remove(db.tasks,id,'待办已删除');break;
+    case 'deleteTask':remove(db.tasks,id,t('待办已删除'));break;
     case 'note':editNote(id);break;
-    case 'deleteNote':remove(db.notes,id,'便签已删除');break;
+    case 'deleteNote':remove(db.notes,id,t('便签已删除'));break;
   }
 });
 window.addEventListener('scroll',()=>menu.hidden=true);
@@ -476,17 +981,27 @@ area.addEventListener('drop',e=>{
   endDrag();
   if(!hit)return;
   const {el,after,target}=hit;
-  let source=type==='task'?db.tasks:db.groups,dest=source;
+  let source=type==='group'?displayGroups().slice():db.tasks,dest=source,localTarget;
   if(type==='book'){
     source=owner(id).items;
     const g=group(el.closest('[data-group]').dataset.group);
+    if(source!==g.items&&containsUrl(g,bookOf(find(source,id)).url))return toast(t('目标分类已有这个网址，书签保留在原位'));
     dest=g.items;collapsed.delete(g.id);
+    if(usesLocalOrder(g)){
+      localTarget=g;dest=localEntries(g);
+      if(source===g.items)source=dest;
+    }
   }
   change(()=>{
     const [entry]=source.splice(source.indexOf(find(source,id)),1);
     const index=target?dest.indexOf(find(dest,target))+Number(after):dest.length;
     dest.splice(index,0,entry);
-  },'已调整顺序',true);
+    if(type==='group')saveGroupOrder(dest);
+    if(localTarget){
+      if(source!==dest)localTarget.items.push(entry);
+      db.deviceOrders[localTarget.id]=dest.map(e=>e.id);
+    }
+  },t('已调整顺序'),true);
 });
 area.addEventListener('dragend',endDrag);
 $('#lens').innerHTML=icon('search');

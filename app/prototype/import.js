@@ -1,5 +1,32 @@
+(() => {
+const { t, register } = window.PageLodgeI18n;
+register({
+    '导入书签': ['ブックマークをインポート', 'Import bookmarks'],
+    '选择 Chrome 导出的书签 HTML 文件。按原文件夹路径归类，无法归类的书签放入“{0}”。文件只在本机读取，不会上传或改动浏览器书签。': [
+        'Chrome からエクスポートした HTML ファイルを選択してください。元のフォルダのパスで分類し、分類できないものは「{0}」に入れます。ファイルはこの端末だけで読み込み、アップロードしません。ブラウザのブックマークは変更されません。',
+        'Choose a bookmark HTML file exported from Chrome. Folder paths become categories. Bookmarks without a clear path go to “{0}”. The file stays on this device and your browser bookmarks stay unchanged.'
+    ],
+    '选择文件或拖到这里': ['ファイルを選択またはここにドロップ', 'Choose a file or drop it here'],
+    '同一分类内跳过重复网址。不同分类共用一条书签。优先保留页栈中的名称，新网址采用文件中首次出现的名称。': [
+        '同じカテゴリ内で重複する URL はスキップします。複数のカテゴリで同じブックマークを共有します。PageLodge にある名前を優先し、新しい URL にはファイル内の最初の名前を使います。',
+        'Duplicate URLs are skipped within each category. A bookmark can appear in several categories. PageLodge keeps existing names and uses the first name in the file for each new URL.'
+    ],
+    '确认导入': ['インポートする', 'Import'],
+    '待导入 {0} 条，分为 {1} 个分类。重复 {2} 条，无效 {3} 条。': [
+        'インポート対象は {0} 件、カテゴリは {1} 件です。重複 {2} 件、無効な URL {3} 件を除外しました。',
+        'Ready to import · {0}　Categories · {1}　Duplicates · {2}　Invalid · {3}'
+    ],
+    '正在读取书签…': ['ブックマークを読み込み中…', 'Reading bookmarks…'],
+    '请一次选择一个 .html 或 .htm 文件。': ['.html または .htm ファイルを 1 つ選択してください。', 'Choose one .html or .htm file at a time.'],
+    '文件为空，请重新导出书签。': ['ファイルが空です。ブックマークをもう一度エクスポートしてください。', 'The file is empty. Export your bookmarks again.'],
+    '未识别到书签列表，请选择从 Chrome 导出的 HTML 文件。': ['ブックマーク一覧が見つかりません。Chrome からエクスポートした HTML ファイルを選択してください。', 'No bookmark list found. Choose an HTML file exported from Chrome.'],
+    '没有可导入的网页书签，无效 {0} 条。': ['インポートできるブックマークがありません。無効な URL は {0} 件です。', 'No web bookmarks to import. Invalid URLs · {0}'],
+    '重新选择文件': ['ファイルを選び直す', 'Choose another file'],
+    '读取失败，请重新选择书签文件。': ['読み込みに失敗しました。ブックマークのファイルを選び直してください。', 'Could not read the file. Choose your bookmark file again.']
+});
+
 // 在未挂载的模板里读取导出内容，避免执行脚本或请求图片。只返回纯文本和网址。
-window.parseBookmarkHTML = function (text) {
+window.parseBookmarkHTML = function (text, unfiledName = t('待整理')) {
     const template = document.createElement('template');
     template.innerHTML = text;
     const root = template.content;
@@ -8,7 +35,7 @@ window.parseBookmarkHTML = function (text) {
     const lists = [...root.querySelectorAll('dl')].filter(list => !list.parentElement?.closest('dl'));
     const hasHeader = /<!doctype\s+netscape-bookmark-file-1\s*>/i.test(text);
     if (!lists.length || (!hasHeader && !root.querySelector('dl dt > a, dl dt > h3'))) {
-        throw new Error('未识别到书签列表，请选择从 Chrome 导出的 HTML 文件。');
+        throw new Error(t('未识别到书签列表，请选择从 Chrome 导出的 HTML 文件。'));
     }
 
     const items = [];
@@ -26,24 +53,27 @@ window.parseBookmarkHTML = function (text) {
             invalid++;
             return;
         }
-        items.push({ title: link.textContent.trim() || url.hostname, url: url.href, folder });
+        items.push({ title: link.textContent.trim() || url.hostname, url: url.href, folder: folder || unfiledName });
     }
 
     // 导出文件常省略 </DT>。下级列表可能在当前条目内，也可能紧跟在条目之后。
     function readList(list, folder, topLevel) {
-        let subfolder = folder;
+        // 空字符串表示文件或书签栏根目录，null 表示路径缺失，子目录不能补全缺失的上级。
+        let subfolder = null;
         for (const entry of list.children) {
-            if (entry.localName === 'dt') subfolder = folder;
+            if (entry.localName === 'dt') subfolder = null;
             const nodes = entry.localName === 'dt' ? entry.children : [entry];
             for (const node of nodes) {
                 if (node.localName === 'h3') {
                     const toolbar = topLevel && node.hasAttribute('personal_toolbar_folder')
                         && node.getAttribute('personal_toolbar_folder').toLowerCase() !== 'false';
                     const name = node.textContent.trim();
-                    subfolder = toolbar || !name ? folder : [folder, name].filter(Boolean).join(' / ');
+                    if (toolbar) subfolder = '';
+                    else if (!name || folder === null) subfolder = null;
+                    else subfolder = folder ? [folder, name].join(' / ') : name;
                 } else if (node.localName === 'dl') {
                     readList(node, subfolder, false);
-                    subfolder = folder;
+                    subfolder = null;
                 } else if (node.localName === 'a') {
                     readLink(node, folder);
                 }
@@ -54,54 +84,48 @@ window.parseBookmarkHTML = function (text) {
     return { items, invalid };
 };
 
-// 原型先预览再写入。分类按完整路径合并，重复网址可由用户选择保留。
-window.openBookmarkImport = function ({ modal, db, commit, esc, icon }) {
+// 以合并后的分类为单位去重。相同网址在其他分类中仍可有入口。
+window.openBookmarkImport = function ({ modal, db, commit, esc, icon, unfiledName = t('待整理') }) {
     let pending = [], readId = 0;
-    const form = modal('导入书签', `
-        <p class="muted">请使用 Chrome 导出的书签 HTML 文件。文件只在本机读取，不会上传或改动浏览器书签。</p>
+    const form = modal(t('导入书签'), `
+        <p class="muted">${t('选择 Chrome 导出的书签 HTML 文件。按原文件夹路径归类，无法归类的书签放入“{0}”。文件只在本机读取，不会上传或改动浏览器书签。', esc(unfiledName))}</p>
         <input type="file" accept=".html,.htm" hidden>
-        <button type="button" class="drop-file">${icon('file')}<span>选择文件或拖到这里</span></button>
+        <button type="button" class="drop-file">${icon('file')}<span>${t('选择文件或拖到这里')}</span></button>
         <section hidden>
             <p class="notice" role="status"></p>
             <div class="file-list"></div>
-            <label class="inline-check"><input type="checkbox" checked>跳过重复网址（含已收藏和文件内重复）</label>
+            <p class="muted">${t('同一分类内跳过重复网址。不同分类共用一条书签。优先保留页栈中的名称，新网址采用文件中首次出现的名称。')}</p>
         </section>`, () => {
         if (!pending.length) return false;
         commit(pending);
-    }, '确认导入');
+    }, t('确认导入'));
     const input = form.querySelector('input[type=file]');
     const drop = form.querySelector('.drop-file');
     const label = drop.querySelector('span');
     const preview = form.querySelector('section');
-    const skip = preview.querySelector('input');
     const list = preview.querySelector('.file-list');
     const error = form.querySelector('.error');
     const submit = form.querySelector('button[type=submit]');
     submit.disabled = true;
 
     function showPreview({ items, invalid }) {
-        const seen = new Set(db.groups.flatMap(group => group.items.map(item => item.url)));
-        const unique = [];
-        for (const item of items) {
-            item.folder ||= '导入的书签';
-            if (!seen.has(item.url)) unique.push(item);
-            seen.add(item.url);
-        }
-        const duplicates = items.length - unique.length;
-        skip.disabled = !duplicates;
-        skip.onchange = () => {
-            pending = skip.checked ? unique : items;
-            const counts = new Map();
-            for (const { folder } of pending) counts.set(folder, (counts.get(folder) || 0) + 1);
-            preview.querySelector('.notice').textContent =
-                `待导入 ${pending.length} 条，分为 ${counts.size} 个分类。重复 ${duplicates} 条，无效 ${invalid} 条。`;
-            list.hidden = !pending.length;
-            list.innerHTML = [...counts].map(([name, count]) =>
-                `<div><span class="ellipsis" title="${esc(name)}">${esc(name)}</span><strong>${count}</strong></div>`
-            ).join('');
-            submit.disabled = !pending.length;
-        };
-        skip.onchange();
+        const seen = new Map(db.groups.map(g => [g.name, new Set(g.items.map(entry => db.books[entry.bookId].url))]));
+        const counts = new Map();
+        pending = items.filter(({ folder, url }) => {
+            if (!seen.has(folder)) seen.set(folder, new Set());
+            const urls = seen.get(folder);
+            if (urls.has(url)) return false;
+            urls.add(url);
+            counts.set(folder, (counts.get(folder) || 0) + 1);
+            return true;
+        });
+        preview.querySelector('.notice').textContent =
+            t('待导入 {0} 条，分为 {1} 个分类。重复 {2} 条，无效 {3} 条。', pending.length, counts.size, items.length - pending.length, invalid);
+        list.hidden = !pending.length;
+        list.innerHTML = [...counts].map(([name, count]) =>
+            `<div><span class="ellipsis" title="${esc(name)}">${esc(name)}</span><strong>${count}</strong></div>`
+        ).join('');
+        submit.disabled = !pending.length;
         preview.hidden = false;
     }
 
@@ -110,22 +134,22 @@ window.openBookmarkImport = function ({ modal, db, commit, esc, icon }) {
         const file = files[0];
         pending = [];
         submit.disabled = preview.hidden = error.hidden = true;
-        label.textContent = '正在读取书签…';
+        label.textContent = t('正在读取书签…');
         try {
             if (files.length !== 1 || !/\.html?$/i.test(file.name)) {
-                throw new Error('请一次选择一个 .html 或 .htm 文件。');
+                throw new Error(t('请一次选择一个 .html 或 .htm 文件。'));
             }
-            if (!file.size) throw new Error('文件为空，请重新导出书签。');
+            if (!file.size) throw new Error(t('文件为空，请重新导出书签。'));
             const text = await file.text();
             if (id !== readId || !form.isConnected) return;
-            const parsed = window.parseBookmarkHTML(text);
-            if (!parsed.items.length) throw new Error(`没有可导入的网页书签，无效 ${parsed.invalid} 条。`);
-            label.textContent = '重新选择文件';
+            const parsed = window.parseBookmarkHTML(text, unfiledName);
+            if (!parsed.items.length) throw new Error(t('没有可导入的网页书签，无效 {0} 条。', parsed.invalid));
+            label.textContent = t('重新选择文件');
             showPreview(parsed);
         } catch (reason) {
             if (id !== readId) return;
-            label.textContent = '选择文件或拖到这里';
-            error.textContent = reason.constructor === Error ? reason.message : '读取失败，请重新选择书签文件。';
+            label.textContent = t('选择文件或拖到这里');
+            error.textContent = reason.constructor === Error ? reason.message : t('读取失败，请重新选择书签文件。');
             error.hidden = false;
         }
     }
@@ -140,3 +164,4 @@ window.openBookmarkImport = function ({ modal, db, commit, esc, icon }) {
         read(event.dataTransfer.files);
     };
 };
+})();

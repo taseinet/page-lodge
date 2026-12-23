@@ -177,7 +177,10 @@ test('本机删除已取消勾选的分类不影响远端，远端删除后也�
   const { library, groupIds } = send(left, remote);
   assert.equal(library.groups[2].id, target.id);
   library.includedGroups.push(target.id);
-  conflict(() => reconcile(library, remote, remote, groupIds));
+  const resumed = reconcile(library, remote, remote, groupIds);
+  assert.deepEqual(resumed.shared, remote);
+  assert.ok(!ids(resumed.library.groups).includes(target.id));
+  assert.equal(resumed.library.syncBases, undefined);
   removeGroup(left, target.id);
   const result = reconcile(left, base, base, ids(left.groups));
   assert.deepEqual(result.shared, base);
@@ -197,7 +200,130 @@ test('暂停期间对方只移动分类，重新勾选也不能覆盖新排序�
   const remote = send(right).shared;
   const { library, groupIds } = send(left, remote);
   library.includedGroups = ids(library.groups);
-  conflict(() => reconcile(library, remote, remote, groupIds));
+  const result = reconcile(library, remote, remote, groupIds);
+  assert.deepEqual(result.shared, remote);
+  assert.deepEqual(ids(result.library.groups), ids(remote.groups));
+});
+
+test('重新勾选时保留两个独立修改、两端新增与上次共同版本，不受后台核对次数影响', () => {
+  const { left, right, base, send } = copies();
+  left.includedGroups = [left.groups[0].id];
+  book(left, 1, 0).title = '本机新名';
+  add(left, left.groups[1], 'local');
+  book(right, 1, 0).url = 'https://example.invalid/new';
+  const first = send(right).shared;
+  const paused = send(left, first);
+  assert.deepEqual(paused.shared, first);
+  assert.ok(paused.library.syncBases);
+  assert.equal(paused.shared.syncBases, undefined);
+  book(right, 1, 1).title = '对方新名';
+  add(right, right.groups[1], 'remote');
+  const remote = send(right).shared;
+  const again = reconcile(paused.library, first, remote, paused.groupIds);
+  assert.deepEqual(again.library.syncBases, paused.library.syncBases);
+  for (const [source, previous] of [[left, base], [paused.library, first], [again.library, remote]]) {
+    const data = structuredClone(source);
+    data.includedGroups = ids(data.groups);
+    const { library, shared } = reconcile(data, previous, remote, ids(base.groups));
+    assert.equal(book(shared, 1, 0).title, '本机新名');
+    assert.equal(book(shared, 1, 0).url, 'https://example.invalid/new');
+    assert.deepEqual(titles(shared, shared.groups[1]), ['本机新名', '对方新名', 'remote', 'local']);
+    assert.equal(library.syncBases, undefined);
+    assert.equal(library.syncExcluded, undefined);
+    assert.deepEqual(library.books, shared.books);
+  }
+});
+
+test('共用书签先从已选分类收到更新，再失去该入口，重选暂停分类时不得覆盖云端', () => {
+  const { left, send } = copies();
+  add(left, left.groups[1], 'a');
+  const initial = send(left);
+  const local = initial.library;
+  local.includedGroups = [local.groups[0].id];
+  const changed = structuredClone(initial.shared);
+  book(changed, 0, 0).title = '从工作同步的新名称';
+  const first = reconcile(local, initial.shared, changed, initial.groupIds);
+  assert.equal(book(first.library, 1, 2).title, '从工作同步的新名称');
+  const removed = structuredClone(changed);
+  removed.groups[0].items.shift();
+  const second = reconcile(first.library, changed, removed, first.groupIds);
+  const renamed = structuredClone(removed);
+  book(renamed, 1, 2).title = 'a';
+  const last = reconcile(second.library, removed, renamed, second.groupIds);
+  last.library.includedGroups = ids(last.library.groups);
+  const resumed = reconcile(last.library, renamed, renamed, last.groupIds);
+  assert.deepEqual(resumed.shared, renamed);
+  assert.equal(book(resumed.library, 1, 2).title, 'a');
+  assert.equal(resumed.library.syncBases, undefined);
+});
+
+test('两个暂停分类共用书签，仅重选其中一个时不能用另一个分类的云端新值充当共同版本', () => {
+  const { left, send } = copies();
+  add(left, left.groups[2], 'd');
+  const initial = send(left);
+  const local = initial.library;
+  local.includedGroups = [local.groups[0].id];
+  book(local, 1, 0).title = '本机改名';
+  const remote = structuredClone(initial.shared);
+  book(remote, 2, 0).url = 'https://example.invalid/other';
+  const paused = reconcile(local, initial.shared, remote, initial.groupIds);
+  paused.library.includedGroups.push(local.groups[1].id);
+  const resumed = reconcile(paused.library, remote, remote, paused.groupIds);
+  assert.equal(book(resumed.shared, 1, 0).url, book(remote, 2, 0).url);
+  assert.equal(book(resumed.shared, 2, 0).title, '本机改名');
+  assert.deepEqual(Object.keys(resumed.library.syncBases), [local.groups[2].id]);
+  delete resumed.library.includedGroups;
+  assert.deepEqual(reconcile(resumed.library, resumed.shared, resumed.shared, resumed.groupIds).shared, resumed.shared);
+});
+
+test('云端为暂停的书签新增已选入口，保留两边不同的名称供选择，网址单方更新可自动接收', () => {
+  const { left, right, base, send } = copies();
+  left.includedGroups = [left.groups[0].id];
+  const id = book(left, 1, 0).id;
+  book(right, 1, 0).title = '云端改名';
+  const changed = send(right).shared;
+  const paused = send(left, changed);
+  add(right, right.groups[0], 'd');
+  book(right, 1, 0).url = 'https://example.invalid/active';
+  const remote = send(right).shared;
+  for (const [data, previous] of [[left, base], [paused.library, changed]]) {
+    const local = structuredClone(data);
+    const merge = choices => reconcile(local, previous, remote, ids(base.groups), choices);
+    assert.deepEqual(merge().shared, remote);
+    local.books[id].title = '暂停期间本机改名';
+    const before = structuredClone({ local, remote });
+    const key = 'title:' + id;
+    assert.throws(() => merge(), error => {
+      assert.equal(error.conflicts?.length, 1);
+      assert.equal(error.conflicts[0].key, key);
+      return error.code === 'conflict';
+    });
+    for (const side of ['local', 'remote']) {
+      const { library, shared, groupIds } = merge({ [key]: side });
+      assert.equal(shared.books[id].title, (side === 'local' ? local : remote).books[id].title);
+      assert.equal(shared.books[id].url, remote.books[id].url);
+      assert.equal(book(library, 1, 0), book(library, 0, 3));
+      assert.deepEqual(reconcile(library, shared, shared, groupIds).shared, shared);
+    }
+    assert.deepEqual({ local, remote }, before);
+  }
+});
+
+test('旧版仅有暂停标记且内容有差异时拒绝猜测，取消勾选后其他分类仍可同步', () => {
+  const { left, right, send } = copies();
+  left.includedGroups = [left.groups[0].id];
+  book(right, 1, 0).title = '云端有变化';
+  const remote = send(right).shared;
+  const { library, groupIds } = send(left, remote);
+  delete library.syncBases;
+  library.includedGroups = ids(library.groups);
+  assert.throws(() => reconcile(library, remote, remote, groupIds), { code: 'missingBase' });
+  library.includedGroups = [left.groups[0].id];
+  book(library, 0, 0).title = '其他分类';
+  const result = reconcile(library, remote, remote, groupIds);
+  assert.equal(book(result.shared, 0, 0).title, '其他分类');
+  assert.equal(book(result.shared, 1, 0).title, '云端有变化');
+  assert.equal(result.library.syncBases, undefined);
 });
 
 test('仅移除入口不与另一端改名冲突，分别移到两个分类或远端损坏时暂停', () => {

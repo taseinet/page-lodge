@@ -4,8 +4,11 @@ import { binding, connect, applySync } from './sync-service.js';
 
 // 只比较参与同步的内容。本机外观、回收站、独立排序不进入待同步状态。
 function syncContent(local) {
-  return JSON.stringify(local.groups.filter(g => participates(local, g)).map(g =>
-    [g.id, g.name, g.items.map(e => [e.id, e.bookId, local.books[e.bookId].title, local.books[e.bookId].url])]));
+  // 新进入同步范围的共用书签仍在未选分类，修改后也要重新核对当前提示。
+  const reviewing = local.google?.review?.conflicts.some(item => item.returning);
+  return JSON.stringify(local.groups.filter(g => reviewing || participates(local, g)).map(g =>
+    [g.id, g.name, reviewing && participates(local, g),
+      g.items.map(e => [e.id, e.bookId, local.books[e.bookId].title, local.books[e.bookId].url])]));
 }
 
 export class StaleRevision extends Error {}
@@ -54,7 +57,10 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
       const changed = checked && data.trash.length !== before;
       if (expired || checked) {
         if (expired) data.deletions = data.deletions.filter(d => d.expires > now);
-        if (changed) data.revision++;
+        if (changed) {
+          data.revision++;
+          if (data.google?.review) data.google.review.revision = data.revision;
+        }
         await tx.store.put(data, key);
       }
       await tx.done;
@@ -79,7 +85,8 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
       if (saved !== undefined) checkLibrary(saved);
       if (revision !== null && data.revision !== revision) throw new StaleRevision();
       data.deletions = data.deletions.filter(d => d.expires > Date.now());
-      const sharedBefore = data[binding]?.active && !data[binding].pending ? syncContent(data) : null;
+      const paused = binding === 'google' && ['conflict', 'missingBase'].includes(data.google?.issue);
+      const sharedBefore = data[binding]?.active && (!data[binding].pending || paused) ? syncContent(data) : null;
       const excluded = data[binding] && new Set(data.groups.filter(g => !participates(data, g)).map(g => g.id));
       if (edit(data) instanceof Promise) throw new Error('本机修改必须同步完成');
       if (preview !== undefined) {
@@ -88,7 +95,15 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
         // 按实际删除时的范围判断，覆盖离线期间多次取消和重新勾选的情况。
         for (const g of data.groups) excluded.delete(g.id);
         if (excluded.size) data[binding].groupIds = data[binding].groupIds.filter(id => !excluded.has(id));
-        if (sharedBefore !== null && data[binding].active && sharedBefore !== syncContent(data)) {
+        const changed = sharedBefore !== null && sharedBefore !== syncContent(data);
+        if (paused && (!data.google.active || changed)) {
+          // 旧答复立即失效。待后台重算时只用旧差异识别已提示过的同一次冲突。
+          if (!data.google.active) delete data.google.review;
+          data.google.issue = '';
+        } else if (data.google?.review) {
+          data.google.review.revision = data.revision + 1;
+        }
+        if (changed && data[binding].active) {
           data[binding].pending = true;
         }
         if (binding === 'google' && data.google.active && data.google.pending) {

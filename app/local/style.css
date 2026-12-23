@@ -190,6 +190,32 @@ dialog .notice{background:#f3f8f6;padding:12px;border-radius:var(--radius-contro
 .sync-group input{margin:0;flex:none}
 .sync-group .ellipsis{flex:1}
 .sync-group:hover .ellipsis{color:var(--main)}
+/* 冲突逐项比较。长标题和网址完整换行，批量选择与提交留在列表外。 */
+dialog:has(.conflict-review){width:min(660px,94%)}
+.conflict-review{display:flex;flex-direction:column;max-height:calc(92dvh - 48px);overflow-wrap:anywhere}
+.conflict-review>:not(.conflict-list){flex:none}
+.conflict-review .head{margin-bottom:6px}
+.conflict-review>p{font-size:13px;line-height:1.7}
+.conflict-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 12px}
+.conflict-actions .action{height:auto;min-height:34px;white-space:normal;padding:6px 10px}
+#conflict-progress{color:var(--main);font-size:13px;margin-left:auto;font-variant-numeric:tabular-nums}
+.conflict-list{min-height:100px;max-height:46dvh;overflow:auto;padding:14px 0 5px;border-top:1px solid var(--line)}
+.conflict-item{min-width:0;margin:0;padding:0;border:0}
+.conflict-item+.conflict-item{margin-top:18px}
+.conflict-item legend{padding:0;max-width:100%;margin-bottom:8px}
+.conflict-item legend strong{color:var(--main);margin-right:6px}
+.conflict-item small{display:block;font-size:12px;margin-top:2px}
+.conflict-item small:not(.danger){color:var(--muted)}
+.conflict-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.conflict-options label,.conflict-removal{display:flex;align-items:flex-start;gap:9px;cursor:pointer}
+.conflict-options label{padding:10px 12px;border-radius:var(--radius-control);border:1px solid var(--line)}
+.conflict-options label:hover{border-color:var(--sub)}
+.conflict-options label:has(:checked){background:var(--tint);border-color:var(--main)}
+.conflict-review input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--main);cursor:pointer}
+.conflict-options strong{font-size:12px;color:var(--main);margin-right:6px}
+.conflict-options bdi{display:block;white-space:pre-wrap}
+.conflict-removal{margin-top:14px;font-size:13px;font-weight:600}
+.conflict-review .dialog-actions{margin-top:16px}
 .error{font-size:13px;color:#a45544;margin-top:10px}
 #messages{position:fixed;z-index:25;left:50%;bottom:30px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;max-width:92%;width:max-content;pointer-events:none}
 .message{background:#294b46;box-shadow:0 6px 20px #2d413223;border-radius:var(--radius-tile);color:white;padding:11px 18px;max-width:100%;font-size:14px;overflow-wrap:anywhere;pointer-events:auto}
@@ -256,6 +282,10 @@ dialog select{max-width:100%;text-overflow:ellipsis}
 }
 @media(max-width:480px){
   dialog{padding:18px}
+  .conflict-review{max-height:calc(92dvh - 36px)}
+  .conflict-options{grid-template-columns:1fr;gap:6px}
+  .conflict-actions .action{flex:1;min-width:0;padding-inline:6px}
+  #conflict-progress{width:100%}
   .brand span{display:none}
   .search{gap:7px;padding-left:11px}
   .search kbd{display:none}

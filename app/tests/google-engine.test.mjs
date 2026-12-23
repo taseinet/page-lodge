@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addGroup, append, checkLibrary, emptyLibrary, refreshOrders, removeGroup } from '../local/bookmarks.js';
+import { addGroup, append, checkLibrary, deleteBook, emptyLibrary, refreshOrders, removeGroup } from '../local/bookmarks.js';
 import { createEngine } from '../local/google-engine.js';
 import { fakeGoogle } from './google-fake.mjs';
 
@@ -276,4 +276,160 @@ test('停止同步后不发请求，重连原表时同步解绑期间删除的�
   await b.sync();
   assert.equal(b.read().groups.length, 1);
   assert.equal(a.read().google.pending, false);
+});
+
+function answer(dev, side) {
+  const { revision, head, conflicts } = dev.read().google.review;
+  return { revision, head, choices: Object.fromEntries(conflicts.map(c => [c.key, side])) };
+}
+
+test('分类暂停期间多次核对并重启，重选后合并两端改动，临时对照只在本机', async () => {
+  const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+  await a.connect();
+  await b.connect();
+  a.edit(data => { data.includedGroups = [data.groups[1].id]; });
+  await a.sync();
+  a.edit(data => { book(data).title = '本机新标题'; add(data, 'local'); });
+  b.edit(data => { book(data).url = 'https://example.invalid/remote'; });
+  await b.sync();
+  await a.sync();
+  const paused = a.read();
+  assert.ok(paused.syncBases);
+  assert.equal(book(paused).url, 'https://example.invalid/a');
+  assert.doesNotMatch(JSON.stringify(google.files), /本机新标题/);
+  a.restart();
+  b.edit(data => add(data, 'remote-new'));
+  await b.sync();
+  await a.sync();
+  assert.deepEqual(a.read().syncBases, paused.syncBases);
+  a.edit(data => { delete data.includedGroups; });
+  await a.sync();
+  await b.sync();
+  assert.equal(a.read().google.issue, '');
+  assert.equal(a.read().syncBases, undefined);
+  assert.equal(book(a.read()).title, '本机新标题');
+  assert.equal(book(b.read()).url, 'https://example.invalid/remote');
+  assert.equal(Object.keys(b.read().books).length, 3);
+  assert.deepEqual(a.read().books, b.read().books);
+  assert.doesNotMatch(JSON.stringify(google.calls), /syncBases|syncExcluded|conflicts|confirmedDeletes/);
+});
+
+test('其他电脑新增同步入口不能直接上传暂停期间的本机改名，只有明确选择后才生效', async () => {
+  for (const choice of ['local', 'remote']) {
+    const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+    await a.connect();
+    await b.connect();
+    a.edit(data => { data.includedGroups = [data.groups[1].id]; });
+    await a.sync();
+    a.edit(data => { book(data).title = '尚未分享的本机名称'; });
+    b.edit(data => {
+      append(data, data.groups[1], book(data).title, book(data).url);
+      book(data).url = 'https://example.invalid/new';
+    });
+    await b.sync();
+    const writes = appends(google).length;
+    await a.sync();
+    const before = a.read();
+    assert.deepEqual(before.google.review.conflicts.map(c => [c.kind, c.returning]), [['title', true]]);
+    assert.equal(book(before).title, '尚未分享的本机名称');
+    assert.doesNotMatch(JSON.stringify(google.files), /尚未分享的本机名称/);
+    assert.equal(appends(google).length, writes);
+    a.restart();
+    await a.engine.resolve(answer(a, choice));
+    await a.sync();
+    await b.sync();
+    assert.equal(book(b.read()).title, choice === 'local' ? '尚未分享的本机名称' : 'a');
+    assert.equal(book(a.read()).url, 'https://example.invalid/new');
+    assert.deepEqual(a.read().books, b.read().books);
+    assert.equal(appends(google).length, writes + Number(choice === 'local'));
+    assert.deepEqual(a.read().includedGroups, [before.groups[1].id]);
+  }
+});
+
+test('重新勾选后一次处理多项冲突，拒绝部分答复、重复提交与未确认的删除，重启后继续上传', async () => {
+  const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+  a.edit(data => add(data, 'extra'));
+  await a.connect();
+  await b.connect();
+  a.edit(data => { data.includedGroups = [data.groups[1].id]; });
+  await a.sync();
+  a.edit(data => {
+    book(data).title = '本机';
+    data.books[data.groups[0].items[1].bookId].title = '本机第二条';
+    add(data, 'unrelated');
+  });
+  b.edit(data => {
+    book(data).title = '云端';
+    book(data).url = 'https://example.invalid/other';
+    deleteBook(data, data.groups[0].items[1].bookId);
+    data.deletions = [];
+  });
+  await b.sync();
+  await a.sync();
+  a.edit(data => { delete data.includedGroups; });
+  await a.sync();
+  assert.deepEqual(a.read().google.review.conflicts.map(c => c.kind), ['title', 'delete']);
+  const before = a.read(), written = appends(google).length;
+  const choice = answer(a, 'remote');
+  choice.choices['title:' + book(before).id] = 'local';
+  a.restart();
+  for (const bad of [{ choices: {} }, { confirmedDeletes: 0 }, { confirmedDeletes: 2 }]) {
+    await assert.rejects(a.engine.resolve({ ...choice, ...bad }), { code: 'changed' });
+    assert.deepEqual(a.read(), before);
+  }
+  choice.confirmedDeletes = 1;
+  await a.engine.resolve(choice);
+  await assert.rejects(a.engine.resolve(choice), { code: 'changed' });
+  assert.equal(appends(google).length, written);
+  assert.equal(a.read().google.pending, true);
+  assert.equal(a.read().google.review, undefined);
+  a.restart();
+  await a.sync();
+  await b.sync();
+  await a.sync();
+  assert.equal(appends(google).length, written + 1);
+  assert.equal(a.read().google.issue, '');
+  assert.equal(book(b.read()).title, '本机');
+  assert.equal(book(b.read()).url, 'https://example.invalid/other');
+  assert.deepEqual(Object.values(b.read().books).map(b => b.title), ['本机', 'unrelated']);
+  assert.deepEqual(a.read().books, b.read().books);
+});
+
+test('恢复原绑定后先核对冲突，授权、本机版本或云端版本变更都不能套用旧选择', async () => {
+  const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+  await a.connect();
+  await b.connect();
+  a.edit(data => { data.google.active = false; book(data).title = '本机修改'; });
+  b.edit(data => { book(data).title = '云端修改'; });
+  await b.sync();
+  await a.confirm(await a.preview());
+  assert.ok(a.read().google.active);
+  const review = a.read().google.review;
+  a.request = async () => { throw new Error('断网'); };
+  await a.sync();
+  assert.equal(a.read().google.issue, 'network');
+  a.request = google.request;
+  await a.sync();
+  assert.equal(a.read().google.review.id, review.id);
+  assert.ok(a.read().google.review.revision > review.revision);
+  const original = answer(a, 'local');
+  const writes = appends(google).length;
+  const auth = google.identity.getAuthToken;
+  google.identity.getAuthToken = async () => { throw new Error('User did not approve access.'); };
+  await assert.rejects(a.engine.resolve(original), { code: 'authorization' });
+  google.identity.getAuthToken = auth;
+  b.edit(data => { book(data).title = '又一次云端更新'; });
+  await b.sync();
+  await assert.rejects(a.engine.resolve(original), { code: 'changed' });
+  assert.equal(a.read().google.review.conflicts[0].remote, '又一次云端更新');
+  const current = answer(a, 'remote');
+  a.edit(data => { book(data).title = '另一个标签页修改'; });
+  await assert.rejects(a.engine.resolve(current), { code: 'changed' });
+  assert.equal(book(a.read()).title, '另一个标签页修改');
+  assert.equal(appends(google).length, writes + 1);
+  await a.sync();
+  await a.engine.resolve(answer(a, 'remote'));
+  await a.sync();
+  assert.equal(book(a.read()).title, '又一次云端更新');
+  assert.equal(appends(google).length, writes + 1);
 });

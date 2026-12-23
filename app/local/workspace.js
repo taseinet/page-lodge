@@ -43,7 +43,7 @@ const collapsed = new Set();
 const channel = new BroadcastChannel('pagelodge-local');
 let library, db, drag, toastTimer, expiryTimer;
 let filter = '', term = '', saving = false, refreshNeeded = false;
-let welcome = false, flushing = false, syncFailed = false;
+let welcome = false, flushing = false, syncFailed = false, reviewExpired = false;
 
 function toast(text) {
   clearTimeout(toastTimer);
@@ -81,6 +81,7 @@ async function refresh() {
         syncFailed = false;
         renderTools();
       }
+      reviewConflicts(true);
       return;
     }
     if (refreshBlocked()) {
@@ -148,7 +149,7 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false, p
   }
   render();
   channel.postMessage(db.revision);
-  if (message) toast(message);
+  if (message && !(preview !== undefined && pendingReview())) toast(message);
   flushChanges(syncFailed);
   return true;
 }
@@ -227,6 +228,7 @@ function render() {
   area.innerHTML = (welcome && !db[binding] ? welcomePanel() : '') + bookList();
   cards.rendered();
   showDeletions();
+  reviewConflicts(true);
 }
 
 function modal(title,body,onSubmit,submitLabel=t('保存'),cancelLabel=''){
@@ -426,6 +428,7 @@ function syncError(error) {
     authorization: 'Google 授权未完成，请检查 Chrome 登录状态后重新连接。',
     network: '连接中断，请检查网络后重试。',
     conflict: '两边的修改有冲突，已暂停同步。本机和云端的数据均已保留。',
+    missingBase: '旧版未保留这个分类上次同步的内容，无法自动比较。已保留两边的书签，请先取消勾选该分类。',
     multiple: '找到多个页栈同步表，已停止写入。请核对 Google 云端硬盘中的文件。',
     pending: '上次建表的结果尚未确认。请稍后重试，页栈不会重复建表。',
     changed: '书签或表格已变动，请重新连接并核对。'
@@ -494,21 +497,135 @@ function applyOptions(next, data) {
   if (next.includedGroups || included.length !== next.groups.length) next.includedGroups = included;
 }
 
+function pendingReview() {
+  const link = db?.google;
+  if (!offline && link?.active && link.issue === 'conflict' && link.review?.conflicts?.length) return link.review;
+}
+
+// 后台标签不抢焦点。重新获得焦点时先读本机最新状态，避免展示其他页已处理的内容。
+function checkReview() {
+  if (pendingReview() && document.visibilityState === 'visible' && document.hasFocus()) requestRefresh();
+}
+window.addEventListener('focus', checkReview);
+document.addEventListener('visibilitychange', checkReview);
+query.addEventListener('blur', checkReview);
+
+function reviewConflicts(automatic = false) {
+  const review = pendingReview();
+  if (!review) {
+    reviewExpired = false;
+    return;
+  }
+  if (automatic && (!review.id || document.visibilityState !== 'visible' || !document.hasFocus() ||
+      refreshBlocked() || refreshNeeded || dialog.open || term || document.activeElement === query)) return;
+  // 只记一次随机标识。偏好不可用时仍可从同步设置手动打开。
+  const seen = 'pagelodge.local.review';
+  try {
+    if (automatic && localStorage.getItem(seen) === review.id) return;
+    if (review.id) localStorage.setItem(seen, review.id);
+  } catch { if (automatic) return; }
+  const { conflicts, revision, head } = review;
+  const fields = { title: t('书签名称'), url: t('网址'), group: t('分类名称'),
+    entry: t('所属分类'), delete: t('删除与修改') };
+  const rows = conflicts.map(({ kind, label, url, local, remote, returning }, index) => {
+    function option(side, name, value) {
+      const remove = kind === 'delete' && value === null;
+      const action = kind !== 'delete' ? '' : remove ? t('确认删除') : t('保留修改');
+      return `<label>
+        <input type="radio" name="choice-${index}" value="${side}" required ${remove ? 'data-delete' : ''}>
+        <span><strong>${name}</strong>${action ? `<span class="${remove ? 'danger' : ''}">${action}</span>` : ''}
+          <bdi>${esc(value)}</bdi></span>
+      </label>`;
+    }
+    return `<fieldset class="conflict-item" data-kind="${esc(kind)}">
+      <legend><strong>${index + 1}. ${fields[kind]}</strong> <bdi>${esc(label)}</bdi>
+        ${url ? `<small dir="ltr">${esc(url)}</small>` : ''}
+        ${returning ? `<small class="danger">${t('另一台电脑把这条书签加入了同步分类。选「本机」会上传暂停期间的修改。')}</small>` : ''}
+      </legend>
+      <div class="conflict-options">${option('local', t('本机'), local)}${option('remote', t('云端'), remote)}</div>
+    </fieldset>`;
+  }).join('');
+  const form = modal(t('处理同步冲突'), `
+    ${reviewExpired ? `<p class="danger">${t('书签已变动，请重新核对冲突。')}</p>` : ''}
+    <p>${t('同步已暂停。请选择每项要保留的内容，也可以先批量选择，再逐项调整。')}</p>
+    <div class="conflict-actions">
+      ${button('chooseLocal', '', t('全部选本机'), '', 'action')}
+      ${button('chooseRemote', '', t('全部选云端'), '', 'action')}
+      <strong id="conflict-progress" role="status"></strong>
+    </div>
+    <div class="conflict-list">${rows}</div>
+    <label class="conflict-removal danger" hidden>
+      <input type="checkbox" id="confirm-deletions"><span></span>
+    </label>`, submitChoices, t('应用选择'), t('稍后处理'));
+  reviewExpired = false;
+  form.classList.add('conflict-review');
+  const progress = form.querySelector('#conflict-progress');
+  const submit = form.querySelector('[type=submit]');
+  const confirm = form.querySelector('#confirm-deletions');
+  function update(reset = true) {
+    const count = form.querySelectorAll('input[type=radio]:checked').length;
+    const removed = form.querySelectorAll('[data-delete]:checked').length;
+    progress.textContent = t('已选 {0} / {1}', count, conflicts.length);
+    if (reset) confirm.checked = false;
+    confirm.parentElement.hidden = !removed;
+    confirm.nextElementSibling.textContent = t('确认删除 {0} 条书签及其全部分类入口', removed);
+    submit.disabled = count !== conflicts.length || (removed > 0 && !confirm.checked);
+  }
+  function chooseAll(side) {
+    for (const input of form.querySelectorAll(`input[type=radio][value="${side}"]`)) input.checked = true;
+    update();
+  }
+  async function submitChoices(data) {
+    if (submit.disabled) return;
+    const choices = Object.fromEntries(conflicts.map(({ key }, index) => [key, data.get('choice-' + index)]));
+    const confirmedDeletes = confirm.checked ? form.querySelectorAll('[data-delete]:checked').length : 0;
+    saving = dialog.inert = submit.disabled = true;
+    form.querySelector('.error').hidden = true;
+    progress.textContent = t('正在应用选择…');
+    try {
+      await service.send('resolve', { revision, head, choices, confirmedDeletes });
+      dialog.close();
+      toast(t('已应用选择'));
+    } catch (error) {
+      if (error.code === 'changed') {
+        reviewExpired = true;
+        dialog.close();
+        toast(t('书签已变动，请重新核对冲突。'));
+      } else {
+        invalid(error.code ? syncError(error) : t('未能应用选择，请重试。'));
+        update();
+      }
+    } finally {
+      saving = dialog.inert = false;
+      requestRefresh();
+    }
+  }
+  form.onchange = event => update(event.target !== confirm);
+  form.querySelector('[data-do=chooseLocal]').onclick = () => chooseAll('local');
+  form.querySelector('[data-do=chooseRemote]').onclick = () => chooseAll('remote');
+  update();
+  dialog.scrollTop = 0;
+  form.querySelector('[data-do=close]').focus({ preventScroll: true });
+}
+
 function syncOptions() {
   const link = db[binding];
   const active = link?.active;
+  const review = pendingReview();
   const description = !active ? t('书签仅保存在本机。保存排序和分类设置不会开启同步。') :
     link.issue ? syncError({ code: link.issue }) : syncFailed ? t(copy.unsafe) :
     link.pending ? t(offline || !navigator.onLine ? '修改已保存在本机，恢复联网后自动重试。' :
       '修改已保存在本机，正在等待同步。') : t(copy.active);
   const retry = !offline && active && (link.issue === 'authorization' ?
     button('reauthorize', '', t('重新授权'), '', 'action primary') :
-    button('manualSync', '', t('立即同步'), '', 'action primary'));
+    button('manualSync', '', t('立即同步'), '', review ? 'action' : 'action primary'));
   const form = modal(t('同步设置'), `
     <div class="sync-connection">
       <strong>${active ? esc(t(copy.account, link.account ?? service.testAccount)) : t('本地模式')}</strong>
       <p class="muted">${esc(description)}</p>
-      ${active ? (retry || '') + ' ' + button('disconnect', '', t('停止同步'), '', 'action') :
+      ${review ? button('reviewConflicts', '', t('处理同步冲突'), '', 'action primary') : ''}
+      ${active ? `<div class="sub-actions">${retry || ''}
+        ${button('disconnect', '', t('停止同步'), '', 'action')}</div>` :
         `<p class="muted">${t(copy.notice)}</p>
           ${button('connectGoogle', 'cloud', t('连接 Google'), '', 'action primary')}`}
     </div>${syncFields()}`, data => {
@@ -577,7 +694,11 @@ async function connectGoogle(source) {
           t('当前没有书签。确认后，新添加的书签会自动参与同步。');
       submit.disabled = false;
     } catch (error) {
-      summary.textContent = syncError(error);
+      if (!offline && db.google && error.code === 'conflict' && error.conflicts?.length) {
+        submit.textContent = t('恢复同步');
+        summary.textContent = t('恢复同步后，请核对两边的修改并选择要保留的内容。冲突项不会自动覆盖。');
+        submit.disabled = false;
+      } else summary.textContent = syncError(error);
     }
   }
   form.onchange = update;
@@ -668,6 +789,7 @@ document.addEventListener('click',e=>{
     case 'emptyTrash':clearTrash();break;
     case 'restore':restoreTrashItem(id);break;
     case 'syncOptions':syncOptions();break;
+    case 'reviewConflicts':reviewConflicts();break;
     case 'localOnly':dismissWelcome();break;
     case 'connectGoogle':connectGoogle(target);break;
     case 'manualSync':

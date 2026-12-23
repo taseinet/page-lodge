@@ -80,6 +80,15 @@ test('统一新标签页实际运行扩展后台，模拟授权与表格，确�
   assert.equal(await worker.evaluate(() => provider.files.length), 1);
   assert.equal(await worker.evaluate(async () => (await chrome.alarms.getAll()).length), 1);
   await state.click();
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    const aligned = await page.locator('.sync-connection').evaluate(section => {
+      const left = section.querySelector('[data-do=manualSync]').getBoundingClientRect();
+      const right = section.querySelector('[data-do=disconnect]').getBoundingClientRect();
+      return left.top === right.top && left.right < right.left && right.right <= section.getBoundingClientRect().right;
+    });
+    assert.ok(aligned, `视口宽 ${width} 时「立即同步」和「停止同步」应从左到右并排`);
+  }
   await page.locator('dialog [data-do=disconnect]').click();
   await state.filter({ hasText: '本地模式' }).waitFor();
   await add('three');

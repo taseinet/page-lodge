@@ -24,6 +24,28 @@ function baseline(record, remote) {
   return previous.shared;
 }
 
+// 选择只对这一次核对的本机版本和云端批次有效。只在本机保存用户能处理的差异。
+function pauseForReview(local, remote, conflicts) {
+  const link = local.google;
+  const prior = link.review;
+  const id = prior?.head === remote.head && same(prior.conflicts, conflicts) ? prior.id : uid();
+  link.review = { id, revision: local.revision + 1, head: remote.head, conflicts };
+  link.issue = 'conflict';
+  link.pending = true;
+}
+
+function validateChoices(review, message) {
+  const { choices, confirmedDeletes = 0 } = message;
+  if (!choices || typeof choices !== 'object' || Array.isArray(choices) ||
+      Object.keys(choices).length !== review.conflicts.length) fail('changed');
+  let deletions = 0;
+  for (const item of review.conflicts) {
+    if (!Object.hasOwn(choices, item.key) || !['local', 'remote'].includes(choices[item.key])) fail('changed');
+    if (item.kind === 'delete' && item[choices[item.key]] === null) deletions++;
+  }
+  if (confirmedDeletes !== deletions) fail('changed');
+}
+
 function optionsFor(local, options) {
   const ids = options.includedGroups;
   if (typeof options.independentOrder !== 'boolean' || (ids !== undefined &&
@@ -142,9 +164,19 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     }
     const remote = await api.read(file);
     if (remote.head !== proof.head) fail('changed');
-    const result = local.google
-      ? reconcile(local, baseline(await get('google-sync'), remote), remote.shared, local.google.groupIds)
-      : firstSync(local, remote.shared);
+    let result;
+    try {
+      result = local.google
+        ? reconcile(local, baseline(await get('google-sync'), remote), remote.shared, local.google.groupIds)
+        : firstSync(local, remote.shared);
+    } catch (error) {
+      if (!local.google || !error.conflicts?.length) throw error;
+      // 由用户确认恢复原绑定后继续处理冲突，保留上次共同版本及未核对的发送记录。
+      Object.assign(local.google, { active: true, epoch: uid(), account: api.account });
+      pauseForReview(local, remote, error.conflicts);
+      await commit(local.revision, local, undefined, true);
+      return;
+    }
     const pending = !equivalent(remote.shared, result.shared);
     const link = {
       epoch: uid(), active: true, account: api.account, accountId: api.accountId,
@@ -180,12 +212,22 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
         await tx.done;
         return;
       }
-      const { library, shared, groupIds } = reconcile(local, base, remote.shared, link.groupIds);
+      let result;
+      try {
+        result = reconcile(local, base, remote.shared, link.groupIds);
+      } catch (error) {
+        if (!error.conflicts?.length) throw error;
+        pauseForReview(local, remote, error.conflicts);
+        await commit(local.revision, local);
+        return;
+      }
+      const { library, shared, groupIds } = result;
       const dirty = !equivalent(remote.shared, shared);
       const retry = record.pending && remote.head === record.previous.head && equivalent(shared, record.pending.after);
       const pending = dirty ? { id: retry ? record.pending.id : uid(), after: shared } : null;
       const tracked = dirty ? [...new Set([...link.groupIds, ...groupIds])] : groupIds;
       library.google = { ...link, groupIds: tracked, pending: dirty, issue: '', failures: 0, next: now() + minute };
+      delete library.google.review;
       // 当前结果与发送意图先一起落盘。下一轮可凭相同批次标识消除回执丢失造成的重复。
       await commit(local.revision, library, { previous: remote, pending });
       if (!pending) return;
@@ -201,10 +243,46 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
       if (latest.revision !== local.revision || !latest.google?.active || error.code === 'changed') return 1200;
       const failure = latest.google;
       failure.issue = error.code ?? 'unsafe';
+      if (failure.issue !== 'network') delete failure.review;
       failure.failures = Math.min(5, (failure.failures ?? 0) + 1);
       failure.next = now() + minute * 2 ** (failure.failures - 1);
       await commit(latest.revision, latest);
     }
+  }
+
+  async function resolve(message) {
+    const local = await read();
+    const link = local.google, review = link?.review;
+    if (!link?.active || link.issue !== 'conflict' || !review || review.revision !== message.revision ||
+        local.revision !== message.revision || review.head !== message.head) fail('changed');
+    validateChoices(review, message);
+    const api = await connect(local, false);
+    const file = await locate(api, link);
+    const remote = await api.read(file);
+    const base = baseline(await get('google-sync'), remote);
+    let current;
+    if (remote.head === review.head) {
+      try {
+        reconcile(local, base, remote.shared, link.groupIds);
+      } catch (error) {
+        if (!error.conflicts?.length) throw error;
+        current = error.conflicts;
+      }
+    }
+    if (!same(current, review.conflicts)) {
+      // 不把旧选择套到新内容上。按最新版本重算，让页面显示仍需处理的差异。
+      await run(true);
+      fail('changed');
+    }
+    const { library, shared, groupIds } = reconcile(local, base, remote.shared, link.groupIds, message.choices);
+    const pending = !equivalent(remote.shared, shared);
+    // 像普通编辑一样先持久化，再经统一的追加、回读和掉线重试流程发送。
+    Object.assign(library.google, {
+      pending, issue: '', failures: 0, next: pending ? 0 : now() + minute,
+      groupIds: pending ? [...new Set([...link.groupIds, ...groupIds])] : groupIds
+    });
+    delete library.google.review;
+    await commit(local.revision, library, { previous: remote });
   }
 
   async function reauthorize() {
@@ -213,5 +291,5 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     await connect(local, true);
     await run(true);
   }
-  return { preview, confirm, run, reauthorize };
+  return { preview, confirm, run, resolve, reauthorize };
 }

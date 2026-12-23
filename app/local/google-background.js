@@ -54,13 +54,17 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       operation = serialize(engine => engine.confirm(message, sender.documentId));
       operation.then(() => sync()).catch(() => {});
       break;
+    case 'resolve':
+      operation = serialize(engine => engine.resolve(message));
+      operation.then(() => sync()).catch(() => {});
+      break;
     case 'reauthorize': operation = serialize(engine => engine.reauthorize()); break;
     case 'manual': operation = sync(true); break;
     case 'sync': operation = sync(); break;
     default: return;
   }
   operation.then(data => reply({ ok: true, data }), error => {
-    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'conflict'];
+    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'conflict', 'missingBase'];
     const reason = /^A\d{2}$/.test(error?.reason) ? error.reason : undefined;
     reply({ ok: false, error: codes.includes(error?.code) ? error.code : 'unsafe', reason });
   });

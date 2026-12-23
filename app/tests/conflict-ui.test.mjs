@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { copyFile, mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { build } from './build.mjs';
+import { openExtension } from './chrome.cjs';
+
+const site = 'https://example.invalid/';
+
+async function connected(t, path, language = 'zh-CN') {
+  await build(path, '000000000000-offline-test.apps.googleusercontent.com');
+  for (const name of ['google-fake.mjs', 'google-config.mjs']) {
+    await copyFile(new URL(name, import.meta.url), join(path, name));
+  }
+  // 仅替换临时扩展的授权和传输。另一端用独立客户端读写同一张虚构表。
+  const background = join(path, 'google-background.js');
+  const source = await readFile(background, 'utf8');
+  const code = source.replace('identity: chrome.identity, request: fetch', 'identity: provider.identity, request: provider.request');
+  assert.notEqual(code, source);
+  await writeFile(background, `
+    import { fakeGoogle } from './google-fake.mjs';
+    import { authorize } from './google-api.mjs';
+    const provider = fakeGoogle();
+    globalThis.peer = () => authorize({ identity: provider.identity, request: provider.request, current: () => true });
+  ` + code);
+  const { page, context } = await openExtension(t, path);
+  context.setDefaultTimeout(7000);
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const state = page.locator('#tools [data-do=syncOptions]');
+  const synced = state.filter({ hasText: /已同步|同期済み|Synced/ });
+  const dialog = page.locator('dialog');
+  const submit = dialog.locator('button[type=submit]');
+  const review = dialog.locator('form.conflict-review');
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  await page.locator('.book-tools [data-do=book]').click();
+  await dialog.locator('input[name=url]').fill(site + 'original');
+  await dialog.locator('input[name=title]').fill('示例书签');
+  await dialog.locator('input[name=firstGroup]').fill('示例分类');
+  await submit.click();
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await page.locator('#sync-summary').waitFor();
+  await submit.click();
+  await synced.waitFor();
+  if (language !== 'zh-CN') {
+    await page.locator('#tools [data-do=settings]').click();
+    await dialog.locator('[name=language]').selectOption(language);
+    await page.locator(`html[lang="${language}"]`).waitFor();
+    await page.keyboard.press('Escape');
+  }
+
+  const remote = patch => worker.evaluate(async changes => {
+    const api = await globalThis.peer();
+    const [file] = await api.list();
+    const current = await api.read(file);
+    if (changes === undefined) return current;
+    const next = structuredClone(current.shared);
+    const group = next.groups[0];
+    const id = group.items[0].bookId;
+    if (changes === null) {
+      group.items.shift();
+      delete next.books[id];
+    } else Object.assign(next.books[id], changes);
+    const batch = crypto.randomUUID();
+    const result = await api.append(file, current.head, batch, current.shared, next);
+    if (result.head !== batch) throw new Error('模拟另一端修改失败');
+    return result;
+  }, patch);
+
+  async function editBoth(local, other) {
+    await page.locator('.tile a').click({ button: 'right' });
+    await page.locator('#menu [data-do=book]').click();
+    for (const [name, value] of Object.entries(local)) await dialog.locator(`input[name=${name}]`).fill(value);
+    const written = await remote(other);
+    await submit.click();
+    return written;
+  }
+
+  async function verifySynced(expected) {
+    await dialog.waitFor({ state: 'hidden' });
+    await synced.waitFor();
+    const before = await remote();
+    assert.deepEqual(Object.values(before.shared.books).map(({ title, url }) => ({ title, url })), expected);
+    const result = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'manual' }));
+    assert.ok(result.ok);
+    assert.deepEqual(await remote(), before, '再次同步不重复追加');
+    const local = await readLocal(page);
+    assert.deepEqual(local.books, before.shared.books);
+    assert.ok(!local.google.pending && !local.google.issue && !local.google.review);
+    assert.ok(await review.isHidden());
+  }
+  return { page, state, submit, review, remote, editBoth, verifySynced };
+}
+
+async function readLocal(page) {
+  return page.evaluate(async () => {
+    const { openLibrary } = await import('./storage.js');
+    const library = await openLibrary();
+    try { return await library.read(); }
+    finally { library.close(); }
+  });
+}
+
+test('不同字段自动合并，同字段冲突自动弹出，可取消、重开并在批量选择后逐项改选', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-conflict-'));
+  const { page, state, submit, review, remote, editBoth, verifySynced } = await connected(t, tmp.path);
+  await editBoth({ title: '新名称' }, { url: site + 'new' });
+  await page.locator(`.tile a[href="${site}new"]`).waitFor();
+  await verifySynced([{ title: '新名称', url: site + 'new' }]);
+
+  const local = { title: '本机名称', url: site + 'local' };
+  const other = { title: '云端名称', url: site + 'remote' };
+  const written = await editBoth(local, other);
+  await review.waitFor();
+  assert.equal(await review.locator('.conflict-item').count(), 2);
+  const progress = review.locator('#conflict-progress');
+  assert.match(await progress.innerText(), /0\s*\/\s*2/);
+  assert.ok(await submit.isDisabled());
+  await review.locator('[data-kind=url] input[value=local]').check();
+  assert.match(await progress.innerText(), /1\s*\/\s*2/);
+  assert.ok(await submit.isDisabled());
+  await review.locator('[data-do=chooseRemote]').click();
+  assert.match(await progress.innerText(), /2\s*\/\s*2/);
+  await page.keyboard.press('Escape');
+  await review.waitFor({ state: 'hidden' });
+  const saved = await readLocal(page);
+  assert.deepEqual(Object.values(saved.books).map(({ title, url }) => ({ title, url })), [local]);
+  assert.ok(saved.google.review && saved.google.pending);
+  assert.deepEqual(await remote(), written, '取消后云端版本和历史均不变');
+  await page.locator('.book-tools [data-do=category]').click();
+  await page.locator('dialog [name=title]').fill('新建的无关分类');
+  await submit.click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await state.filter({ hasText: '同步已暂停' }).waitFor();
+  const refreshed = await readLocal(page);
+  assert.equal(refreshed.google.review.id, saved.google.review.id);
+  assert.ok(refreshed.google.review.revision > saved.google.review.revision);
+  assert.ok(await review.isHidden(), '其他编辑未改变冲突时，不重复打断用户');
+  await state.click();
+  await page.locator('dialog [data-do=reviewConflicts]').click();
+  await review.locator('[data-do=chooseLocal]').click();
+  assert.equal(await review.locator('input[value=local]:checked').count(), 2);
+  await review.locator('[data-kind=url] input[value=remote]').check();
+  assert.ok(await review.locator('[data-kind=title] input[value=local]').isChecked());
+  await submit.click();
+  await verifySynced([{ title: local.title, url: other.url }]);
+});
+
+test('日语窄屏下批量选到删除，改选后须重新确认，已删除的书签不会复活', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-conflict-'));
+  const { page, review, submit, editBoth, verifySynced } = await connected(t, tmp.path, 'ja');
+  await editBoth({ title: '参考資料'.repeat(30) }, null);
+  await review.waitFor();
+  await page.setViewportSize({ width: 320, height: 640 });
+  assert.match(await review.locator('h2').innerText(), /[ぁ-んァ-ヶ]/);
+  await review.locator('[data-do=chooseRemote]').click();
+  const confirm = review.locator('#confirm-deletions');
+  assert.match(await review.locator('label:has(#confirm-deletions)').innerText(), /1/);
+  const overflow = await page.locator('dialog, .conflict-list, .conflict-item, dialog button, dialog label').evaluateAll(elements =>
+    elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => [el.tagName, el.className, el.clientWidth, el.scrollWidth]));
+  assert.deepEqual(overflow, [], '冲突处理窗口、列表和控件不应横向溢出');
+  assert.ok(await submit.isDisabled());
+  await confirm.check();
+  assert.ok(await submit.isEnabled());
+  await review.locator('[data-kind=delete] input[value=local]').check();
+  assert.ok(await confirm.isHidden());
+  await review.locator('[data-kind=delete] input[value=remote]').check();
+  assert.ok(!await confirm.isChecked() && await submit.isDisabled());
+  await confirm.check();
+  await submit.click();
+  await verifySynced([]);
+  assert.equal(await page.locator('.tile').count(), 0);
+});
+
+test('英语界面提交单项选择时云端已更新，保留双方修改并要求重新核对', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-conflict-'));
+  const { page, review, submit, remote, editBoth, verifySynced } = await connected(t, tmp.path, 'en');
+  await editBoth({ title: '本机名称' }, { title: '云端旧名称' });
+  await review.waitFor();
+  assert.match(await review.locator('h2').innerText(), /^[a-zA-Z]/);
+  await review.locator('[data-kind=title] input[value=local]').check();
+  const written = await remote({ title: '云端新名称' });
+  await submit.click();
+  await review.getByText('云端新名称', { exact: true }).waitFor();
+  assert.ok(await submit.isDisabled());
+  assert.equal(await review.locator('input:checked').count(), 0);
+  assert.equal(Object.values((await readLocal(page)).books)[0].title, '本机名称');
+  assert.deepEqual(await remote(), written);
+  await review.locator('[data-kind=title] input[value=remote]').check();
+  await submit.click();
+  await verifySynced([{ title: '云端新名称', url: site + 'original' }]);
+});
+
+test('暂停分类期间双方编辑，后台读表并重启页栈，重新勾选后自动合并或只显示真正的冲突', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-resume-'));
+  const { page, state, submit, review, editBoth, verifySynced } = await connected(t, tmp.path);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  const synced = state.filter({ hasText: '已同步' });
+  await page.locator('.book-tools [data-do=category]').click();
+  await page.locator('dialog [name=title]').fill('工作');
+  await submit.click();
+  await synced.waitFor();
+  async function include(checked) {
+    await state.click();
+    await page.locator('dialog .sync-group').filter({ hasText: '示例分类' }).locator('input').setChecked(checked);
+    await submit.click();
+  }
+  for (const conflict of [false, true]) {
+    await include(false);
+    await synced.waitFor();
+    await editBoth({ title: conflict ? '本机名称' : '双方共用新名' },
+      conflict ? { title: '另一个名称' } : { url: site + 'changed' });
+    assert.ok((await page.evaluate(() => chrome.runtime.sendMessage({ type: 'manual' }))).ok);
+    assert.ok((await readLocal(page)).syncBases);
+    await page.reload();
+    await synced.waitFor();
+    await include(true);
+    if (conflict) {
+      await review.waitFor();
+      assert.equal(await review.locator('.conflict-item').count(), 1);
+      await review.locator('[data-kind=title] input[value=remote]').check();
+      await submit.click();
+    }
+    await verifySynced([{ title: conflict ? '另一个名称' : '双方共用新名', url: site + 'changed' }]);
+    assert.equal((await readLocal(page)).syncBases, undefined);
+  }
+});

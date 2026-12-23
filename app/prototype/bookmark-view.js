@@ -157,6 +157,16 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
       return pairs.filter(([id, n]) => typeof id === 'string' && Number.isSafeInteger(n) && n > 0);
     } catch { return counts; }
   }
+  // 首次合并去重时沿用原来的本机推荐次数，不把使用记录放进同步库。
+  function remapCounts(before, after) {
+    const ids = new Map(Object.values(after).map(book => [book.url, book.id]));
+    const current = readCounts();
+    counts = current.map(([id, n]) => [ids.get(before[id]?.url) ?? id, n]);
+    if (counts.some(([id], i) => id !== current[i][0])) {
+      try { localStorage.setItem(countsKey, JSON.stringify(counts)); }
+      catch { toast(t('仅本次页面有效，无法保存偏好')); }
+    }
+  }
   function showRecommendations() {
     const tools = area.querySelector('.book-tools');
     if (!tools || searching()) return;
@@ -207,5 +217,5 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     loadIcons?.(area);
     if (key) showRecommendations();
   }
-  return { lastFilter, selectFilter, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
+  return { lastFilter, selectFilter, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
 };

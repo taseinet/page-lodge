@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addGroup, append, checkLibrary, deleteBook, emptyLibrary, web } from '../local/bookmarks.js';
-import { planFirstMerge } from './first-merge.mjs';
+import { planFirstMerge } from '../local/first-merge.mjs';
 
 function library(groups) {
   const data = emptyLibrary();

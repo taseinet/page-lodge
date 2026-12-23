@@ -25,17 +25,24 @@ async function inspect(t, path, entry) {
   }
 }
 
-test('G01、Q08 无 key 的本地开发版换目录后扩展标识变化，未启用授权', async t => {
+test('G01、Q08 单插件验证沿用固定开发标识，无授权权限。旧本机版无 key 时换目录会换标识', async t => {
   await using copy = await mkdtempDisposable(join(tmpdir(), 'pagelodge-local-'));
-  await cp(output, copy.path, { recursive: true });
+  const path = join(copy.path, 'first');
+  await cp(output, path, { recursive: true });
   const original = await inspect(t, output);
-  const moved = await inspect(t, copy.path);
-  t.diagnostic('当前构建目录的本机扩展标识为 ' + original.id);
-  assert.notEqual(original.id, moved.id);
-  assert.notEqual(original.id, extensionId);
-  assert.equal(original.manifest.key, undefined);
+  assert.equal(original.id, extensionId);
+  assert.equal((await inspect(t, path)).id, extensionId);
+  assert.equal(original.manifest.key, extensionKey);
   assert.equal(original.manifest.oauth2, undefined);
   assert.equal(original.canRequestToken, false);
+  const manifest = JSON.parse(await readFile(join(path, 'manifest.json'), 'utf8'));
+  delete manifest.key;
+  await writeFile(join(path, 'manifest.json'), JSON.stringify(manifest));
+  const second = join(copy.path, 'second');
+  await cp(path, second, { recursive: true });
+  const legacy = await inspect(t, path);
+  assert.notEqual(legacy.id, extensionId);
+  assert.notEqual(legacy.id, (await inspect(t, second)).id);
 });
 
 test('G01、Q08 独立联调包在两处目录使用固定扩展标识，Chrome 识别仅含 drive.file 的授权配置', async t => {

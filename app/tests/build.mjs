@@ -5,25 +5,43 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import sourceManifest from '../local/manifest.json' with { type: 'json' };
 import { versionFields } from './version.mjs';
+import { extensionKey, scope } from './google-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const output = resolve(here, '../dist/local');
+export const output = resolve(here, 'build/fixture');
+export const release = resolve(here, '../dist/pagelodge');
 export const extensionVersion = versionFields(sourceManifest.version);
 const source = resolve(here, '../local');
 const prototype = resolve(here, '../prototype');
 const idb = join(here, 'node_modules/idb');
 // 浏览器预览与本地扩展共用同一份页面资源清单。
 export const assets = new Map([
-  ...['index.html', 'style.css', 'i18n.js', 'workspace.js', 'bookmarks.js', 'storage.js', 'favicons.js']
+  ...['index.html', 'style.css', 'i18n.js', 'workspace.js', 'bookmarks.js', 'storage.js', 'favicons.js',
+    'sync-library.js', 'first-merge.mjs']
     .map(name => [name, join(source, name)]),
+  ['sync-service.js', join(source, 'sync-preview.js')],
   ...['lake.svg', 'brand/a.svg', 'sites.js', 'bookmark-view.js', 'import.js'].map(name => [name, join(prototype, name)]),
   ['idb.js', join(idb, 'build/index.js')]
 ]);
 const labels = {
-  zh_CN: ['页栈 · 本地开发版', '在新标签页中管理书签，仅保存在此浏览器。'],
-  ja: ['PageLodge · ローカル開発版', '新しいタブでブックマークを管理します。このブラウザにのみ保存します。'],
-  en: ['PageLodge · Local development build', 'Manage bookmarks on your new tab page. Saved in this browser only.']
+  zh_CN: ['页栈 · 离线验证', '在新标签页管理书签，使用虚构账号在本机模拟 Google 同步。'],
+  ja: ['PageLodge · オフライン検証', '新しいタブでブックマークを管理し、架空のアカウントで Google 同期を端末内で試せます。'],
+  en: ['PageLodge · Offline test', 'Manage bookmarks on the new tab page. Simulate Google sync locally with a test account.']
 };
+const productLabels = {
+  zh_CN: ['页栈 PageLodge', '在新标签页整理书签。可仅在本机使用，也可以连接自己的 Google 表格同步。'],
+  ja: ['PageLodge', '新しいタブでブックマークを整理。端末だけで使うことも、自分の Google スプレッドシートと同期することもできます。'],
+  en: ['PageLodge', 'Organize bookmarks in every new tab. Keep them on this device or sync with your own Google Sheet.']
+};
+
+// 仅使用已有扩展清单中的公开客户端标识，不读取用户资料，也不保存密钥。
+async function clientId() {
+  if (process.env.PAGELODGE_GOOGLE_CLIENT_ID) return process.env.PAGELODGE_GOOGLE_CLIENT_ID;
+  try {
+    const old = JSON.parse(await readFile(resolve(here, '../dist/google/manifest.json'), 'utf8'));
+    if (old.key === extensionKey) return old.oauth2?.client_id;
+  } catch { /* 未安装旧版的开发机使用环境变量。 */ }
+}
 
 async function icons() {
   const svg = await readFile(join(prototype, 'brand/a.svg'), 'base64');
@@ -47,7 +65,28 @@ async function icons() {
   }
 }
 
-export async function build(destination = output) {
+export async function build(destination = output, client) {
+  if (destination === release && !client) throw new Error('需要正式 Google 客户端配置');
+  if (client !== undefined && !/^\d+-[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(client)) {
+    throw new Error('请配置 Chrome 扩展的 Google OAuth 公开客户端标识');
+  }
+  const manifest = { ...sourceManifest, ...extensionVersion, key: extensionKey };
+  const resources = new Map(assets);
+  if (client) {
+    Object.assign(manifest, {
+      permissions: ['favicon', 'identity', 'alarms'],
+      host_permissions: ['https://www.googleapis.com/*', 'https://sheets.googleapis.com/*'],
+      oauth2: { client_id: client, scopes: [scope] },
+      background: { service_worker: 'google-background.js', type: 'module' },
+      content_security_policy: {
+        extension_pages: "script-src 'self'; object-src 'none'; font-src 'none'; connect-src https://www.googleapis.com https://sheets.googleapis.com"
+      }
+    });
+    resources.set('sync-service.js', join(source, 'sync-client.js'));
+    for (const name of ['reconcile.js', 'google-api.mjs', 'google-transport.mjs', 'google-engine.js', 'google-background.js']) {
+      resources.set(name, join(source, name));
+    }
+  }
   const files = new Set();
   async function emit(name, data) {
     files.add(name);
@@ -56,10 +95,10 @@ export async function build(destination = output) {
     if (typeof data === 'string') await copyFile(data, target);
     else await writeFile(target, data);
   }
-  await emit('manifest.json', Buffer.from(JSON.stringify({ ...sourceManifest, ...extensionVersion }, null, 2)));
-  for (const [name, path] of assets) await emit(name, path);
+  await emit('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2)));
+  for (const [name, path] of resources) await emit(name, path);
   await emit('idb.LICENSE', join(idb, 'LICENSE'));
-  for (const [locale, [name, description]] of Object.entries(labels)) {
+  for (const [locale, [name, description]] of Object.entries(client ? productLabels : labels)) {
     const messages = { name: { message: name }, description: { message: description } };
     await emit('_locales/' + locale + '/messages.json', Buffer.from(JSON.stringify(messages, null, 2)));
   }
@@ -75,6 +114,9 @@ export async function build(destination = output) {
 }
 
 if (import.meta.main) {
-  await build();
-  console.log('可在 Chrome 中加载本地开发版', output);
+  if (process.argv.includes('--fixture')) await build();
+  else {
+    await build(release, await clientId());
+    console.log('已生成页栈扩展', release);
+  }
 }

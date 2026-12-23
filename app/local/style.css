@@ -66,6 +66,14 @@ kbd{font:13px var(--font-ui);border-radius:5px;background:#f8faf9;border:1px sol
 
 /* 分类筛选、书签横条和拖动位置 */
 #workspace{margin-top:var(--section-gap);padding-bottom:var(--section-gap)}
+#sync-welcome{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin-bottom:16px;padding:16px 22px;background:var(--tint);border-radius:var(--radius-panel)}
+#sync-welcome>div:first-child{flex:1 1 320px;min-width:0}
+#sync-welcome .sub-actions{flex-wrap:wrap;max-width:100%}
+#sync-welcome .muted{color:var(--ink);margin-top:2px}
+#sync-welcome .action,.sync-connection .action{min-height:36px;height:auto;padding-block:7px;white-space:normal;overflow-wrap:anywhere}
+.sync-connection{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.sync-connection p{margin-top:4px}
+.sync-connection button{margin-top:10px}
 .board,.chunk{min-width:0}
 .board{border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--paper);box-shadow:var(--shadow-panel);padding:21px 24px 24px}
 .book-tools{display:flex;gap:12px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:20px}
@@ -216,6 +224,10 @@ dialog select{max-width:100%;text-overflow:ellipsis}
   .scene:before{background:linear-gradient(90deg,#e3f1ec 3%,#e3f1ecd6 32%,transparent 72%)}
 }
 @media(max-width:680px){
+  #sync-welcome{padding:15px}
+  #sync-welcome .sub-actions{width:100%}
+  #sync-welcome .action{flex:1 1 auto}
+  .tools .link-button{height:auto;max-width:40vw;white-space:normal}
   .wrap{width:calc(100% - 28px)}
   .top{height:60px}
   .brand{font-size:19px}

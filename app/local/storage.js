@@ -1,16 +1,18 @@
 import { openDB } from './idb.js';
-import { emptyLibrary, checkLibrary, refreshOrders } from './bookmarks.js';
+import { emptyLibrary, checkLibrary, refreshOrders, participates } from './bookmarks.js';
+import { binding, connect, applySync } from './sync-service.js';
+
+// 只比较参与同步的内容。本机外观、回收站、独立排序不进入待同步状态。
+function syncContent(local) {
+  return JSON.stringify(local.groups.filter(g => participates(local, g)).map(g =>
+    [g.id, g.name, g.items.map(e => [e.id, e.bookId, local.books[e.bookId].title, local.books[e.bookId].url])]));
+}
 
 export class StaleRevision extends Error {}
 
-// 验证阶段只有本机入口。账号和文件组成的副本键只用于隔离测试，不代表已获授权。
-export async function openLibrary({ accountId, fileId, unavailable } = {}) {
-  const local = accountId === undefined && fileId === undefined;
-  if (!local && !(typeof accountId === 'string' && accountId && typeof fileId === 'string' && fileId)) {
-    throw new Error('账号和文件标识不可缺少');
-  }
-  const key = local ? 'local' : [accountId, fileId];
-  const db = await openDB('pagelodge-local', 1, {
+// 两种模式始终编辑同一份本机库。账号和文件组成的副本键只用于隔离测试。
+export function openDatabase(unavailable) {
+  return openDB('pagelodge-local', 1, {
     upgrade(connection) {
       connection.createObjectStore('libraries');
       connection.createObjectStore('pending').createIndex('byLibrary', 'library');
@@ -22,6 +24,15 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
     },
     terminated: unavailable
   });
+}
+
+export async function openLibrary({ accountId, fileId, unavailable } = {}) {
+  const local = accountId === undefined && fileId === undefined;
+  if (!local && !(typeof accountId === 'string' && accountId && typeof fileId === 'string' && fileId)) {
+    throw new Error('账号和文件标识不可缺少');
+  }
+  const key = local ? 'local' : [accountId, fileId];
+  const db = await openDatabase(unavailable);
 
   async function read() {
     const data = await db.get('libraries', key);
@@ -56,18 +67,35 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
 
   // 事务内重新取值。仅能在最新副本上独立执行的操作可省略旧版本检查。
   // 回调必须同步，不能在读写之间等待网络、用户输入或定时器。
-  async function write(revision, edit, operation) {
+  async function write(revision, edit, operation, preview) {
     if (local && operation) throw new Error('未连接时不能生成待上传操作');
+    if (preview !== undefined && (!local || revision === null)) throw new Error('请核对本机版本');
     const tx = db.transaction(operation ? ['libraries', 'pending'] : 'libraries', 'readwrite',
       { durability: 'strict' });
     const libraries = tx.objectStore('libraries');
     try {
       const saved = await libraries.get(key);
-      const data = saved === undefined ? emptyLibrary() : saved;
+      let data = saved === undefined ? emptyLibrary() : saved;
       if (saved !== undefined) checkLibrary(saved);
       if (revision !== null && data.revision !== revision) throw new StaleRevision();
       data.deletions = data.deletions.filter(d => d.expires > Date.now());
+      const sharedBefore = data[binding]?.active && !data[binding].pending ? syncContent(data) : null;
+      const excluded = data[binding] && new Set(data.groups.filter(g => !participates(data, g)).map(g => g.id));
       if (edit(data) instanceof Promise) throw new Error('本机修改必须同步完成');
+      if (preview !== undefined) {
+        data = await applySync(libraries, data, preview);
+      } else if (data[binding]) {
+        // 按实际删除时的范围判断，覆盖离线期间多次取消和重新勾选的情况。
+        for (const g of data.groups) excluded.delete(g.id);
+        if (excluded.size) data[binding].groupIds = data[binding].groupIds.filter(id => !excluded.has(id));
+        if (sharedBefore !== null && data[binding].active && sharedBefore !== syncContent(data)) {
+          data[binding].pending = true;
+        }
+        if (binding === 'google' && data.google.active && data.google.pending) {
+          if (!data.google.issue) data.google.next = 0;
+          data.google.defer = Math.max(0, ...data.deletions.map(d => d.expires));
+        }
+      }
       refreshOrders(data);
       data.revision++;
       checkLibrary(data);
@@ -87,7 +115,8 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
   }
 
   return {
-    read, write, pruneDeletions,
+    read, write: (revision, edit, operation) => write(revision, edit, operation), pruneDeletions,
+    preview: local && connect(db, read, write),
     pending: () => db.getAllFromIndex('pending', 'byLibrary', key),
     close: () => db.close()
   };

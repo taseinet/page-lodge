@@ -1,5 +1,7 @@
 import { loadIcons } from './favicons.js';
 import { openLibrary, StaleRevision } from './storage.js';
+import * as service from './sync-service.js';
+const { binding, copy, offline, planSync } = service;
 import {
   addGroup, append, byUrl, deleteBook, emptyTrash, entries, group, groups, hasBook, importItems,
   moveCandidates, moveEntry, moveGroup, owner, participates, removeGroup, restoreBook, web
@@ -41,6 +43,7 @@ const collapsed = new Set();
 const channel = new BroadcastChannel('pagelodge-local');
 let library, db, drag, toastTimer, expiryTimer;
 let filter = '', term = '', saving = false, refreshNeeded = false;
+let welcome = false, flushing = false, syncFailed = false;
 
 function toast(text) {
   clearTimeout(toastTimer);
@@ -72,13 +75,24 @@ async function refresh() {
   refreshNeeded = false;
   try {
     const latest = await library.read();
-    if (db && latest.revision <= db.revision) return;
+    if (db && latest.revision <= db.revision) {
+      if (latest.revision === db.revision && db[binding]?.pending && !latest[binding]?.pending) {
+        db[binding] = latest[binding];
+        syncFailed = false;
+        renderTools();
+      }
+      return;
+    }
     if (refreshBlocked()) {
       refreshNeeded = true;
       return;
     }
+    const initial = !db;
+    if (db && latest[binding] && (!db[binding] || !offline)) remapSelection(db, latest);
     db = latest;
+    if (!db[binding]?.active) syncFailed = false;
     render();
+    flushChanges(initial || syncFailed);
     if (inTrash()) cards.showTrash(modal, db, t('待整理'));
   } catch {
     unavailable();
@@ -97,16 +111,25 @@ dialog.addEventListener('cancel', event => { if (saving) event.preventDefault();
 
 class InputError extends Error {}
 
-async function save(edit, message, { latest = false, reveal, keepOpen = false } = {}) {
+async function save(edit, message, { latest = false, reveal, keepOpen = false, preview } = {}) {
   if (saving || !db) return false;
   saving = true;
   dialog.inert = true;
   try {
-    db = await library.write(latest ? null : db.revision, edit);
+    if (preview === undefined) {
+      db = await library.write(latest ? null : db.revision, edit);
+    } else {
+      const previous = db;
+      db = await library.preview.confirm(db.revision, edit, preview);
+      if (!previous.simulation) remapSelection(previous, db);
+    }
+    // 保存本机偏好不能证明原表正常。恢复同步要以核对结果为准。
+    if (preview !== undefined || !db[binding]?.active) syncFailed = false;
   } catch (error) {
     if (error instanceof StaleRevision) refreshNeeded = true;
-    const hint = error instanceof InputError ? error.message : error instanceof StaleRevision
+    const hint = preview !== undefined && error.code ? syncError(error) : error instanceof InputError ? error.message : error instanceof StaleRevision
       ? t('其他标签页已更新书签，本次修改未保存。请核对后重试。')
+      : preview !== undefined ? t('未能确认同步，请关闭后重新核对。本机书签仍可使用。')
       : t('保存失败，未写入本次修改。请重试。');
     if (dialog.open) invalid(hint);
     else toast(hint);
@@ -126,6 +149,7 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false } 
   render();
   channel.postMessage(db.revision);
   if (message) toast(message);
+  flushChanges(syncFailed);
   return true;
 }
 
@@ -141,6 +165,11 @@ const cards = window.createBookmarkView({
 });
 const { tile, showMenu } = cards;
 filter = cards.lastFilter();
+function remapSelection(before, after) {
+  const name = group(before, filter)?.name;
+  if (name) filter = cards.selectFilter(after.groups.find(g => g.name === name)?.id || '');
+  cards.remapCounts(before.books, after.books);
+}
 const bookActions = ()=>`<div class="sub-actions">
   ${button('category','folder',t('新建分类'),'','action')}
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
@@ -174,6 +203,15 @@ function bookList(){
     </div>`;
 }
 
+function renderTools() {
+  const link = db[binding];
+  const connected = link?.active;
+  const label = !connected ? '本地模式' : syncFailed || (link.issue && link.issue !== 'network') ? copy.paused :
+    link.pending || link.issue ? copy.pending : !offline && !navigator.onLine ? '离线' : copy.synced;
+  $('#tools').innerHTML = button('syncOptions', connected ? 'cloud' : 'computer', t(label), '', 'link-button') +
+    '<span class="rule"></span>' + button('settings', 'settings', t('设置'));
+}
+
 function render() {
   if (!db) return;
   if (filter && !group(db, filter)) filter = '';
@@ -181,13 +219,12 @@ function render() {
   $('.brand').setAttribute('aria-label', t('返回书签'));
   $('.scene').setAttribute('aria-label', t('筛选书签'));
   $('#book-title').textContent = t('我的书签');
-  $('#tools').innerHTML = button('syncOptions', 'computer', t('本地模式'), '', 'link-button') +
-    '<span class="rule"></span>' + button('settings', 'settings', t('设置'));
+  renderTools();
   document.body.classList.toggle('compact', db.compact);
   $('.scenery').hidden = !db.landscape;
   query.placeholder = t('搜索书签、网址和分类');
   query.setAttribute('aria-label', query.placeholder);
-  area.innerHTML = bookList();
+  area.innerHTML = (welcome && !db[binding] ? welcomePanel() : '') + bookList();
   cards.rendered();
   showDeletions();
 }
@@ -336,8 +373,7 @@ function settings(){
      <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
     toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
-    settingRow('trash','trash',t('回收站'))+
-    `<p class="notice">${t('书签只保存在此浏览器，不会连接 Google。')}</p>`);
+    settingRow('trash','trash',t('回收站')));
   form.onchange = async ({ target }) => {
     if (target.name === 'landscape' || target.name === 'compact') {
       const { name, checked } = target;
@@ -368,24 +404,185 @@ function selectedGroups(form){
   form.querySelector('.sync-heading [role=status]').textContent=t('已选 {0} / {1}',ids.size,db.groups.length);
   return ids;
 }
-function syncOptions(){
-  const form=modal(t('同步设置'),`
-    <fieldset class="sync-order"><legend>${t('分类和书签的显示顺序')}</legend>
-      <label><input type="radio" name="order" value="shared" ${db.independentOrder?'':'checked'}>
-        <span>${t('共享排序')}<small>${t('同步已勾选分类和分类内的书签顺序')}</small></span></label>
-      <label><input type="radio" name="order" value="local" ${db.independentOrder?'checked':''}>
-        <span>${t('本机独立排序')}<small>${t('分类和书签的顺序只保存在这台设备')}</small></span></label>
-    </fieldset>
-    ${syncGroupList()}
-    <p class="muted">${t('取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称和网址仍会同步。')}</p>
-    <p class="notice">${t('书签只保存在此浏览器，不会连接 Google。')}</p>`,data=>{
-      save(next => {
-        next.independentOrder = data.get('order') === 'local';
-        next.includedGroups = data.getAll('included');
-      }, t('同步设置已保存在本机'));
-    },t('保存设置'));
-  form.onchange=()=>selectedGroups(form);
-  selectedGroups(form);
+// 首次选择和同步设置都留在当前书签页。提示只展示一次，忽略它也能继续使用本机库。
+function welcomePanel() {
+  return `<section id="sync-welcome" aria-labelledby="welcome-title">
+    <div><strong id="welcome-title">${t('要在其他电脑上使用这些书签吗？')}</strong>
+    <p class="muted">${t('默认只保存在本机，以后也能在设置中开启同步。')}</p>
+    <p class="muted">${t(copy.notice)}</p></div>
+    <div class="sub-actions">${button('localOnly', '', t('仅在本机使用'), '', 'action')}
+      ${button('connectGoogle', 'cloud', t('连接 Google'), '', 'action primary')}</div>
+  </section>`;
+}
+
+function dismissWelcome() {
+  welcome = false;
+  $('#sync-welcome')?.remove();
+}
+
+function syncError(error) {
+  const messages = {
+    accountChanged: '账号已变更，请在 Chrome 中切回原账号。本机修改已保留。',
+    authorization: 'Google 授权未完成，请检查 Chrome 登录状态后重新连接。',
+    network: '连接中断，请检查网络后重试。',
+    conflict: '两边的修改有冲突，已暂停同步。本机和云端的数据均已保留。',
+    multiple: '找到多个页栈同步表，已停止写入。请核对 Google 云端硬盘中的文件。',
+    pending: '上次建表的结果尚未确认。请稍后重试，页栈不会重复建表。',
+    changed: '书签或表格已变动，请重新连接并核对。'
+  };
+  return t(messages[error.code] ?? copy.unsafe) + (/^A\d{2}$/.test(error.reason) ? ' (' + error.reason + ')' : '');
+}
+
+async function flushChanges(verify = false, manual = false) {
+  if (!offline) {
+    if (!db?.google?.active || (!verify && !db.google.pending)) return;
+    try {
+      await library.preview.flush(manual);
+      requestRefresh();
+    } catch {
+      toast(t(copy.unsafe));
+    }
+    return;
+  }
+  if (!db?.[binding]?.active || (!db[binding].pending && !verify) || !navigator.onLine || flushing) return;
+  flushing = true;
+  const revision = db.revision;
+  try {
+    const updated = await library.preview.flush();
+    if (updated) channel.postMessage(updated.revision);
+    if (updated && db?.revision === updated.revision) {
+      db[binding] = updated.simulation;
+      syncFailed = false;
+      renderTools();
+    } else if (db?.[binding]?.pending) requestRefresh();
+    else if (db && syncFailed) {
+      syncFailed = false;
+      renderTools();
+    }
+  } catch {
+    if (db?.revision === revision) {
+      syncFailed = true;
+      renderTools();
+      toast(t(copy.unsafe));
+    }
+  } finally {
+    flushing = false;
+    if (db && db.revision !== revision) flushChanges();
+  }
+}
+window.addEventListener('online', () => {
+  if (db) renderTools();
+  flushChanges(true, !offline && db?.google?.issue === 'network');
+});
+window.addEventListener('offline', () => { if (db) renderTools(); });
+
+function syncFields() {
+  return `<fieldset class="sync-order"><legend>${t('分类和书签的显示顺序')}</legend>
+    <label><input type="radio" name="order" value="shared" ${db.independentOrder?'':'checked'}>
+      <span>${t('共享排序')}<small>${t('同步已勾选分类和分类内的书签顺序')}</small></span></label>
+    <label><input type="radio" name="order" value="local" ${db.independentOrder?'checked':''}>
+      <span>${t('本机独立排序')}<small>${t('分类和书签的顺序只保存在这台设备')}</small></span></label>
+  </fieldset>
+  ${db.groups.length ? syncGroupList() +
+    `<p class="muted">${t('取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称和网址仍会同步。')}</p>` : ''}`;
+}
+
+function applyOptions(next, data) {
+  next.independentOrder = data.get('order') === 'local';
+  const included = data.getAll('included');
+  // 空白安装和默认全选都不把未来新分类排除在外，主动全不选另存空数组。
+  if (next.includedGroups || included.length !== next.groups.length) next.includedGroups = included;
+}
+
+function syncOptions() {
+  const link = db[binding];
+  const active = link?.active;
+  const description = !active ? t('书签仅保存在本机。保存排序和分类设置不会开启同步。') :
+    link.issue ? syncError({ code: link.issue }) : syncFailed ? t(copy.unsafe) :
+    link.pending ? t(offline || !navigator.onLine ? '修改已保存在本机，恢复联网后自动重试。' :
+      '修改已保存在本机，正在等待同步。') : t(copy.active);
+  const retry = !offline && active && (link.issue === 'authorization' ?
+    button('reauthorize', '', t('重新授权'), '', 'action primary') :
+    button('manualSync', '', t('立即同步'), '', 'action primary'));
+  const form = modal(t('同步设置'), `
+    <div class="sync-connection">
+      <strong>${active ? esc(t(copy.account, link.account ?? service.testAccount)) : t('本地模式')}</strong>
+      <p class="muted">${esc(description)}</p>
+      ${active ? (retry || '') + ' ' + button('disconnect', '', t('停止同步'), '', 'action') :
+        `<p class="muted">${t(copy.notice)}</p>
+          ${button('connectGoogle', 'cloud', t('连接 Google'), '', 'action primary')}`}
+    </div>${syncFields()}`, data => {
+      save(next => applyOptions(next, data), t('同步设置已保存在本机'));
+    }, t('保存设置'));
+  if (db.groups.length) {
+    form.onchange = () => selectedGroups(form);
+    selectedGroups(form);
+  }
+}
+
+async function connectGoogle(source) {
+  if (db[binding]?.active) return;
+  const options = source.form && new FormData(source.form);
+  dismissWelcome();
+  const title = t('开启 Google 同步');
+  const waiting = modal(title, `<p role="status">${t(copy.waiting)}</p>`);
+  let table;
+  try {
+    table = await library.preview.table();
+  } catch (error) {
+    if (dialog.open && waiting.isConnected) {
+      waiting.querySelector('p').remove();
+      invalid(syncError(error));
+    }
+    return;
+  }
+  if (!dialog.open || !waiting.isConnected) return;
+  const form = modal(title, `
+    <div class="sync-connection"><strong>${esc(t(copy.account, table?.account ?? service.testAccount))}</strong>
+      <p class="muted">${t(copy.notice)}</p>
+    </div>${syncFields()}
+    <p class="notice" role="status" id="sync-summary"></p>`, data => {
+      if (submit.disabled) return;
+      if (!navigator.onLine) return invalid(t('当前离线，恢复联网后请重试。'));
+      if (!offline) summary.textContent = t('正在保存同步设置…');
+      save(next => applyOptions(next, data), t(copy.active), { preview: table }).then(done => {
+        if (!done && !offline && form.isConnected) update();
+      });
+    }, t('创建并同步'), t('取消连接'));
+  if (options) {
+    form.elements.order.value = options.get('order');
+    const selected = new Set(options.getAll('included'));
+    for (const box of form.querySelectorAll('[name=included]')) box.checked = selected.has(box.value);
+  }
+  const submit = form.querySelector('[type=submit]');
+  const summary = form.querySelector('#sync-summary');
+  function update() {
+    submit.disabled = true;
+    if (db.groups.length && !selectedGroups(form).size) {
+      summary.textContent = t('请至少选择一个要同步的分类。未选择时不会上传。');
+      return;
+    }
+    try {
+      const draft = { ...db };
+      applyOptions(draft, new FormData(form));
+      const { counts } = planSync(draft, table);
+      const merging = counts.local && counts.cloud;
+      const action = db[binding] ? '恢复同步' : (!table || table.exists === false) ? '创建并同步' :
+        merging ? '确认合并' : counts.cloud ? '使用已有书签' : '开始同步';
+      submit.textContent = t(action);
+      summary.textContent = merging ?
+        t(copy.merging,
+          counts.local, counts.cloud, counts.duplicate, counts.total) :
+        counts.total || draft.includedGroups ? t(copy.total, counts.total) :
+          t('当前没有书签。确认后，新添加的书签会自动参与同步。');
+      submit.disabled = false;
+    } catch (error) {
+      summary.textContent = syncError(error);
+    }
+  }
+  form.onchange = update;
+  update();
+  form.querySelector('[data-do=close]').focus({ preventScroll: true });
 }
 
 function moveCategory(id, step) {
@@ -471,6 +668,22 @@ document.addEventListener('click',e=>{
     case 'emptyTrash':clearTrash();break;
     case 'restore':restoreTrashItem(id);break;
     case 'syncOptions':syncOptions();break;
+    case 'localOnly':dismissWelcome();break;
+    case 'connectGoogle':connectGoogle(target);break;
+    case 'manualSync':
+      dialog.close();
+      toast(t('正在同步…'));
+      flushChanges(true, true);
+      break;
+    case 'reauthorize':
+      service.send('reauthorize').then(() => { dialog.close(); requestRefresh(); },
+        error => { if (dialog.open) invalid(syncError(error)); });
+      break;
+    case 'disconnect':
+      save(next => { next[binding].active = false; }, t('已停止同步，书签和修改仍保存在本机。')).then(done => {
+        if (done && !offline) service.send('sync').catch(() => {});
+      });
+      break;
     case 'undo':undo(id);break;
     case 'filter':filter=cards.selectFilter(id);render();break;
     case 'fold':
@@ -582,6 +795,13 @@ area.addEventListener('dragend', endDrag);
 $('#lens').innerHTML = icon('search');
 try {
   library = await openLibrary({ unavailable });
+  try {
+    const key = 'pagelodge.local.welcome';
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, 'seen');
+      welcome = true;
+    }
+  } catch { /* 仍可从同步设置打开连接流程。 */ }
   refreshNeeded = true;
   await refresh();
   if (db?.trash?.length && db.lastTrashCheck !== new Date().toDateString()) {

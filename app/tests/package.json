@@ -7,10 +7,10 @@
     "dev": "node dev.mjs",
     "build": "node build.mjs",
     "build:google": "node build-google.mjs",
-    "pretest": "npm run build",
+    "pretest": "node build.mjs --fixture",
     "test": "node --test --test-concurrency=1",
     "bench": "node prototype-performance.cjs",
-    "prebench:local": "npm run build",
+    "prebench:local": "node build.mjs --fixture",
     "bench:local": "node prototype-performance.cjs --local"
   },
   "devDependencies": {

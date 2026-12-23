@@ -1,4 +1,4 @@
-// 联调包使用独立标识和工具栏入口。无客户端配置时只运行离线模拟。
+// 旧联调包保留工具栏入口，与统一验证包共用开发标识。无客户端配置时只运行离线模拟。
 import { copyFile, lstat, mkdir, mkdtempDisposable, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -7,7 +7,7 @@ import { assets, build, extensionVersion } from './build.mjs';
 import { extensionKey, scope } from './google-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const output = resolve(here, '../dist/google');
+const output = resolve(here, 'build/legacy');
 const labels = {
   zh_CN: ['页栈 · Google 表格验证版', '仅用示例书签验证 Google 表格同步。不会读取本机版书签。'],
   ja: ['PageLodge · Google スプレッドシート検証版', 'サンプルだけで同期を検証します。ローカル版のブックマークは読み取りません。'],
@@ -51,6 +51,8 @@ export async function buildGoogle(destination = output, clientId) {
   for (const name of ['style.css', 'brand/a.svg', 'lake.svg', 'idb.js']) files.set(name, assets.get(name));
   files.set('idb.LICENSE', join(temp.path, 'idb.LICENSE'));
   files.set('local/bookmarks.js', assets.get('bookmarks.js'));
+  files.set('local/first-merge.mjs', assets.get('first-merge.mjs'));
+  files.set('local/google-transport.mjs', join(here, '../local/google-transport.mjs'));
   for (const name of ['google-page.html', 'google-page.js', 'google-page.css']) files.set(name, join(here, name));
   for (const name of ['google-worker', 'google-probe', 'google-connection', 'google-fake', 'google-config', 'first-merge', 'sheets-log']) {
     files.set('tests/' + name + '.mjs', join(here, name + '.mjs'));

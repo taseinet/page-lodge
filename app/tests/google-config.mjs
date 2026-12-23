@@ -1,4 +1,4 @@
-// 仅供独立联调包固定开发标识。只保留 SPKI 公钥，不用于本机版或商店发布。
+// 单插件验证沿用联调时的开发标识。只保留 SPKI 公钥，不用于商店发布。
 export const extensionKey = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjZKhNY4j0k/hA0xOLFvdox8BS/AjCHeli6MNFR454wZyRf9DXa4sUIUK9iRStB/OPGxV4FmL27RnAtyoXyLVyQT2JrWull9loHpiRVnZOqLj1hiWImnO+b2aJu4GSxAg+2qjKBp5eLrFkwMbAg37tH8pX8YAB48nD2RXgMl5seaZuikFXUa3ElNCG6wvrx8Jvf5WdwfN5QmwTmCXh2898VpemkkxXaKdoimD6pP3QVf6FKqJxnA5MlJWeWgPd/otVr5tLz6X7ArWF62gInVQJ4Y9xVfM4GxxlAeuSr95FlsvTuyDc7QjFaR4EGXUaEaAK4KhUNcexSSAOboYEKVElQIDAQAB';
 export const extensionId = 'eeldgkhlaonfbbhdapngddldphhpdpfh';
 export const scope = 'https://www.googleapis.com/auth/drive.file';

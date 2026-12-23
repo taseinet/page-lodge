@@ -45,7 +45,9 @@ export function fakeGoogle(state = {}) {
       return Response.json({ user: { permissionId: 'userA', displayName: '测试用户' } });
     }
     if (method === 'GET' && path === drive + '/files') {
-      return Response.json({ files: files.map(metadata), incompleteSearch: false });
+      const marker = searchParams.get('q')?.match(/key='pageLodge' and value='([^']+)'/)?.[1];
+      const visible = files.filter(f => !marker || f.appProperties?.pageLodge === marker);
+      return Response.json({ files: visible.map(metadata), incompleteSearch: false });
     }
     if (method === 'POST' && path === drive + '/files') {
       const { name, description, mimeType, appProperties } = body;

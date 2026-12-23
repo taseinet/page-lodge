@@ -46,7 +46,7 @@ test('Q09 扩展清单、三语资源、标志尺寸及首版文件范围', asyn
   const files = await readdir(output, { recursive: true });
   for (const name of files) {
     assert.doesNotMatch(name, /\.(woff2?|[ot]tf|ttc|eot)$|guide|sync-messages|reload\.js|dev\.mjs/i);
-    if (!/\.(html|css|js|svg|json)$/.test(name)) continue;
+    if (!/\.(html|css|m?js|svg|json)$/.test(name)) continue;
     assert.doesNotMatch(await read(name),
       /@font-face|@import\s|data:font|fonts\.(googleapis|gstatic)|#future|待办|便签|模拟同步|恢复示例数据|EventSource/);
   }

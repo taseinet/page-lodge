@@ -272,11 +272,7 @@ test('示例页刷新后保留分类和推荐，偏好不会创建书签副本',
     assert.equal(await page.locator('.filter.active').textContent(), '全部');
 });
 
-test('原型没有常驻页脚，导入保存失败时仍提示，恢复写入后提示消失', async t => {
-    const page = await openPage(t);
-    const warning = page.locator('#storage-warning');
-    assert.equal(await page.locator('footer').count(), 0);
-    assert.ok(await warning.isHidden());
+async function failNextWrite(page) {
     await page.evaluate(() => {
         const write = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
@@ -287,6 +283,35 @@ test('原型没有常驻页脚，导入保存失败时仍提示，恢复写入�
             return write.call(this, key, value);
         };
     });
+}
+
+test('E11 原型清空失败仍可重试，成功后移除撤销提示，重新打开仍为空', async t => {
+    const page = await openPage(t);
+    await page.locator('.tile a').first().click({ button: 'right' });
+    await page.locator('#menu [data-do="deleteBook"]').click();
+    const before = await snapshot(page);
+    assert.equal(before.trash.length, 1);
+    await page.locator('#tools [data-do="settings"]').click();
+    await page.locator('dialog [data-do="trash"]').click();
+    const empty = page.locator('dialog [data-do="emptyTrash"]');
+    await failNextWrite(page);
+    await empty.click();
+    assert.match(await page.locator('dialog .error').textContent(), /清空失败/);
+    assert.deepEqual(await snapshot(page), before);
+    await empty.click();
+    assert.ok(await empty.isDisabled());
+    assert.equal(await page.locator('.deletion').count(), 0);
+    assert.deepEqual(await snapshot(page), { ...before, trash: [] });
+    await page.reload();
+    assert.deepEqual((await snapshot(page)).trash, []);
+});
+
+test('原型没有常驻页脚，导入保存失败时仍提示，恢复写入后提示消失', async t => {
+    const page = await openPage(t);
+    const warning = page.locator('#storage-warning');
+    assert.equal(await page.locator('footer').count(), 0);
+    assert.ok(await warning.isHidden());
+    await failNextWrite(page);
     await importFile(page, link('https://example.invalid/first', '首条'));
     await warning.waitFor();
     assert.match(await warning.innerText(), /刷新会丢失修改/);

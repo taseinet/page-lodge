@@ -87,10 +87,14 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
       </li>`;
     }).join('');
     const form = modal(t('回收站'), `
-      <p class="muted">${t('每天首次打开页栈时，自动清除已删除超过 15 天的内容。')}</p>
+      <p class="muted">${t('每天首次打开页栈时，自动清除已删除超过 15 天的内容。')}${rows ? '<br>' + t('手动清空后无法恢复。') : ''}</p>
       ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
-      ${rows ? `<ul class="trash-list">${rows}</ul>` : `<p class="trash-empty muted">${t('回收站是空的')}</p>`}
-      <div class="dialog-actions">${button('settings', '', t('返回设置'), '', 'action')}</div>`);
+      ${rows ? `<ul class="trash-list">${rows}</ul>` : `<p class="trash-empty muted" role="status">${t('回收站是空的')}</p>`}
+      <div class="dialog-actions">
+        <button type="button" class="action empty-trash" data-do="emptyTrash" ${rows ? '' : 'disabled'}>
+          ${icon('trash')}${t('立刻马上清理')}</button>
+        ${button('settings', '', t('返回设置'), '', 'action')}
+      </div>`);
     form.querySelector('[data-do="close"]').focus({ preventScroll: true });
   }
 

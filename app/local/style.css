@@ -136,6 +136,8 @@ dialog .head{margin-bottom:17px}
 .trash-item small.muted{color:var(--muted);line-height:1.5}
 .trash-item .action{flex:none;color:var(--main)}
 .trash-empty{text-align:center;padding:34px 0 16px}
+#dialog .empty-trash{margin-right:auto;gap:6px;color:white;background:#b3443c;border-color:#b3443c}
+#dialog .empty-trash:enabled:hover{background:#99362f;border-color:#99362f}
 dialog label.field{display:block;font-size:13px;font-weight:600}
 .field+.field{margin-top:15px}
 .field input,.field select{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}

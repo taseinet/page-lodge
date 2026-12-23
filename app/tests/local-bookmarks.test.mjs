@@ -716,3 +716,38 @@ test('E11 每天首次打开只清理超过 15 天的记录，多标签页不重
   await page.reload();
   await check(['昨天'], 2);
 });
+
+test('E11 一次清空多条回收记录，只保留分类副本的撤销，刷新后仍为空', async t => {
+  const { page } = await start(t);
+  const shared = link('shared', '共享资料');
+  await preview(page, folder('工作', link('a', '草稿') + link('b', '旧版') + shared) +
+    folder('阅读', shared + link('news', '新闻')));
+  await submit(page);
+  await closed(page);
+  await page.clock.setFixedTime(Date.now());
+  const notices = page.locator('.deletion');
+  for (let i = 0; i < 2; i++) {
+    await menu(page, 0, 'deleteBook');
+    await notices.nth(i).waitFor();
+  }
+  await menu(page, 1, 'deleteBook');
+  await action(page, 'removeEntry');
+  await closed(page);
+  assert.equal(await notices.count(), 3);
+  const rows = await openTrash(page, 2);
+  const empty = page.locator('dialog [data-do="emptyTrash"]');
+  assert.equal(await empty.innerText(), '立刻马上清理');
+  await empty.click();
+  await rows.first().waitFor({ state: 'detached' });
+  assert.ok(await empty.isVisible());
+  assert.ok(await empty.isDisabled());
+  assert.equal(await notices.count(), 1);
+  await cancel(page);
+  assert.deepEqual(await titles(page), ['共享资料', '新闻']);
+  await action(page, 'undo');
+  await notices.waitFor({ state: 'detached' });
+  await page.reload();
+  await openTrash(page, 0);
+  assert.ok(await empty.isDisabled());
+  assert.deepEqual(await titles(page), ['共享资料', '共享资料', '新闻']);
+});

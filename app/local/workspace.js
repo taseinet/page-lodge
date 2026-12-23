@@ -1,7 +1,7 @@
 import { loadIcons } from './favicons.js';
 import { openLibrary, StaleRevision } from './storage.js';
 import {
-  addGroup, append, byUrl, deleteBook, entries, group, groups, hasBook, importItems,
+  addGroup, append, byUrl, deleteBook, emptyTrash, entries, group, groups, hasBook, importItems,
   moveCandidates, moveEntry, moveGroup, owner, participates, removeGroup, restoreBook, web
 } from './bookmarks.js';
 
@@ -449,6 +449,12 @@ async function restoreTrashItem(id) {
   }
 }
 
+async function clearTrash() {
+  if (!db.trash?.length) return;
+  // 核对当前页版本，避免清掉其他标签页刚放入但这里尚未显示的书签。
+  if (await save(emptyTrash, '', { keepOpen: true })) cards.showTrash(modal, db, t('待整理'));
+}
+
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-do]');
   menu.hidden=true;
@@ -462,6 +468,7 @@ document.addEventListener('click',e=>{
     case 'view': clearSearch(); filter = cards.selectFilter(''); render(); window.scrollTo(0, 0); break;
     case 'settings':settings();break;
     case 'trash':cards.showTrash(modal, db, t('待整理'));break;
+    case 'emptyTrash':clearTrash();break;
     case 'restore':restoreTrashItem(id);break;
     case 'syncOptions':syncOptions();break;
     case 'undo':undo(id);break;

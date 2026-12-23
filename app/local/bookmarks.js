@@ -184,6 +184,13 @@ export function deleteBook(data, bookId, entryId) {
   data.deletions.push(removal);
 }
 
+export function emptyTrash(data) {
+  const ids = new Set(data.trash.map(item => item.id));
+  data.trash = [];
+  // 只取消对应的快捷撤销，单独移除分类副本的撤销仍然有效。
+  data.deletions = data.deletions.filter(item => !ids.has(item.id));
+}
+
 export function restoreBook(data, id, { fromTrash = false, unfiledName = '待整理' } = {}) {
   const removal = (fromTrash ? data.trash : data.deletions)?.find(d => d.id === id);
   if (fromTrash && !removal) return '这条记录已不在回收站中';

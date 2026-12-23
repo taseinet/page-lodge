@@ -829,6 +829,31 @@ function showDeletion(removal){
 function trashDialog(message){
   cards.showTrash(modal,db,sampleName('待整理'),message);
 }
+function clearTrash(){
+  if(!db.trash?.length)return;
+  const ids=new Set(db.trash.map(item=>item.id));
+  const wasVolatile=volatile;
+  // 原型没有版本号，重读后只清理当前弹窗列出的记录。
+  if(!volatile){
+    try{db=JSON.parse(localStorage.getItem(KEY))||db}
+    catch{return invalid(t('清空失败，请重试。'))}
+  }
+  const before=db.trash||[];
+  db.trash=before.filter(item=>!ids.has(item.id));
+  persist();
+  if(volatile){
+    db.trash=before;
+    volatile=wasVolatile;
+    storageNotice();
+    return invalid(t('清空失败，请重试。'));
+  }
+  if(undo)hideToast();
+  for(const el of document.querySelectorAll('.deletion')){
+    if(ids.has(el.dataset.id))el.remove();
+  }
+  render();
+  trashDialog();
+}
 function restoreBook({id,book,positions,removedFrom},quick=false){
   // 沿用其他页面已保存的分类和书签，但不能丢掉当前页面尚未写入的修改。
   if(!volatile){
@@ -885,6 +910,7 @@ document.addEventListener('click',e=>{
     case 'view':dialog.close();previewLogo='a';setView(id);break;
     case 'settings':settings();break;
     case 'trash':trashDialog();break;
+    case 'emptyTrash':clearTrash();break;
     case 'restore':restoreBook(find(db.trash,id));break;
     case 'syncOptions':syncOptions();break;
     case 'sync':sync();break;

@@ -138,6 +138,8 @@
     "已将「{0}」移至回收站": ["「{0}」をゴミ箱に移動しました","Moved “{0}” to Trash"],
     "回收站": ["ゴミ箱","Trash"],
     "回收站是空的": ["ゴミ箱は空です","Trash is empty"],
+    "立刻马上清理": ["今すぐ空にする","Empty Trash now"],
+    "手动清空后无法恢复。": ["手動で空にすると元に戻せません。","Emptying Trash is permanent."],
     "每天首次打开页栈时，自动清除已删除超过 15 天的内容。": ["毎日最初にPageLodgeを開いたときに、削除から15日を過ぎた項目を自動的に消去します。","The first time you open PageLodge each day, items deleted more than 15 days ago are permanently removed."],
     "删除于 {0}": ["削除日 {0}","Deleted {0}"],
     "恢复到 {0}": ["復元先 {0}","Restore to {0}"],

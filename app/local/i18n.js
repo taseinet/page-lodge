@@ -1,0 +1,159 @@
+// 中文原文用于缺少译文时的回退。用户输入只作为参数，不参与翻译。
+(() => {
+  'use strict';
+  const languageNames={'zh-CN':'简体中文',ja:'日本語',en:'English'};
+  const messages=new Map();
+  const register=entries=>Object.entries(entries).forEach(([key,pair])=>messages.set(key,pair));
+  const read=(key,allowed,initial)=>{
+    try{
+      const value=localStorage.getItem(key);
+      if(allowed.includes(value))return value;
+    }catch{}
+    return initial;
+  };
+  const languages=Object.keys(languageNames),themes=['light','dark','system'];
+  const prefix='pagelodge.local.';
+  let locale=read(prefix+'language',languages,'zh-CN');
+  let theme=read(prefix+'theme',themes,'light');
+  const media=matchMedia('(prefers-color-scheme: dark)');
+  const root=document.documentElement;
+  function apply(){
+    root.lang=locale;
+    root.dataset.theme=theme==='system'?(media.matches?'dark':'light'):theme;
+  }
+  function setPreference(name,value){
+    if(name==='language'&&languages.includes(value))locale=value;
+    else if(name==='theme'&&themes.includes(value))theme=value;
+    else return false;
+    apply();
+    try{localStorage.setItem(prefix+name,value);return true}catch{return false}
+  }
+  media.addEventListener('change',()=>{if(theme==='system')apply()});
+  apply();
+  function translate(lang,key,...values){
+    const message=messages.get(key)?.[languages.indexOf(lang)-1]??key;
+    return message.replace(/\{(\d+)\}/g,(_,index)=>values[index]??'');
+  }
+  window.PageLodgeI18n={
+    get locale(){return locale},get theme(){return theme},languageNames,register,setPreference,
+    t:(key,...values)=>translate(locale,key,...values),translate
+  };
+  // 每组译文依次为日文和英文。
+  register({
+    "书签": ["ブックマーク","Bookmarks"],
+    "分类": ["カテゴリ","Category"],
+    "分类名称": ["カテゴリ名","Category name"],
+    "书签名称": ["ブックマーク名","Bookmark name"],
+    "保存": ["保存","Save"],
+    "取消": ["キャンセル","Cancel"],
+    "关闭": ["閉じる","Close"],
+    "撤销": ["元に戻す","Undo"],
+    "已撤销": ["元に戻しました","Undone"],
+    "删除": ["削除","Delete"],
+    "设置": ["設定","Settings"],
+    "外观": ["外観","Appearance"],
+    "浅色": ["ライト","Light"],
+    "深色": ["ダーク","Dark"],
+    "跟随系统": ["システムに合わせる","System"],
+    "界面语言": ["表示言語","Language"],
+    "返回书签": ["ブックマークに戻る","Back to bookmarks"],
+    "搜索书签、网址和分类": ["名前・URL・カテゴリを検索","Search by name, URL or category"],
+    "筛选书签": ["ブックマークを絞り込む","Filter bookmarks"],
+    "页栈 · 本地开发版": ["PageLodge · ローカル開発版","PageLodge · Local development build"],
+    "书签只保存在此浏览器，不会连接 Google。": ["ブックマークはこのブラウザにのみ保存されます。Google には接続しません。","Bookmarks stay in this browser. PageLodge won’t connect to Google."],
+    "仅保存在此浏览器": ["このブラウザにのみ保存","Saved in this browser only"],
+    "仅本次页面有效，无法保存偏好": ["設定を保存できません。このページでのみ有効です","Preferences apply to this page only. Saving failed."],
+    "无法读取本机书签，请重新加载页面。": ["この端末のブックマークを読み込めませんでした。ページを再読み込みしてください。","Couldn’t load bookmarks on this device. Reload the page."],
+    "保存失败，未写入本次修改。请重试。": ["変更を保存できませんでした。もう一度お試しください。","Couldn’t save your changes. Try again."],
+    "其他标签页已更新书签，本次修改未保存。请核对后重试。": ["別のタブでブックマークが更新されたため、変更を保存できませんでした。内容を確認してからもう一度お試しください。","Bookmarks changed in another tab. Your changes weren’t saved. Check the latest version and try again."],
+    "重新加载": ["再読み込み","Reload"],
+    "已超过撤销时间": ["元に戻せる時間を過ぎました","The undo period has expired"],
+    "还没有书签": ["ブックマークはまだありません","No bookmarks yet"],
+    "添加第一条书签，或从设置中导入 Chrome 书签。": ["最初のブックマークを追加するか、設定から Chrome のブックマークを取り込んでください。","Add your first bookmark or import Chrome bookmarks from Settings."],
+    "请先输入分类名称。": ["まずカテゴリ名を入力してください。","Enter a category name first."],
+    "待整理": ["未整理","Unsorted"],
+    "管理书签": ["ブックマークを管理","Manage bookmark"],
+    "添加书签": ["ブックマークを追加","Add bookmark"],
+    "拖动标题调整分类顺序": ["ドラッグしてカテゴリを並べ替え","Drag to reorder categories"],
+    "添加到此分类": ["このカテゴリに追加","Add to this category"],
+    "管理分类": ["カテゴリを管理","Manage category"],
+    "添加第一条书签": ["最初のブックマークを追加","Add your first bookmark"],
+    "我的书签": ["マイブックマーク","My bookmarks"],
+    "全部": ["すべて","All"],
+    "新建分类": ["新しいカテゴリ","New category"],
+    "没有匹配的书签": ["該当するブックマークはありません","No matching bookmarks"],
+    "本地模式": ["ローカル","Local mode"],
+    "所有分类都已有这个网址": ["すべてのカテゴリにこのURLがあります","This URL is in every category"],
+    "添加副本": ["別のカテゴリにも追加","Add a copy"],
+    "各分类共用名称、网址和图标，排列顺序各自独立。仅列出还没有这个网址的分类。": ["名前・URL・アイコンは共通で、並び順はカテゴリごとに管理します。このURLがないカテゴリのみ表示しています。","Copies share the name, URL and icon. Each category has its own order. Only categories without this URL are shown."],
+    "目标分类": ["追加先のカテゴリ","Destination category"],
+    "请选择尚无这个网址的其他分类。": ["このURLがない別のカテゴリを選んでください。","Choose a category without this URL."],
+    "已添加副本到「{0}」": ["「{0}」にも追加しました","Added a copy to “{0}”"],
+    "编辑书签": ["ブックマークを編集","Edit bookmark"],
+    "{0}共用名称和网址。": ["{0}で名前とURLを共有しています。","The name and URL are shared across {0}. "],
+    "这条书签也在已勾选的分类中，从任一入口改名或改网址都会参与同步。": ["同期対象のカテゴリにもあるため、どこで変更しても名前とURLが同期されます。","This bookmark also belongs to a synced category. Changes from any copy will sync. "],
+    "更换分类只移动当前入口。": ["カテゴリの変更はこの項目だけに適用されます。","Changing the category moves only this copy."],
+    "网址": ["URL","URL"],
+    "名称": ["名前","Name"],
+    "例如 example.com": ["例 example.com","e.g. example.com"],
+    "留空时使用网站域名": ["空欄の場合はドメイン名を使用","Leave blank to use the domain"],
+    "所属分类": ["カテゴリ","Category"],
+    "请填写有效的网页地址，支持 HTTP 和 HTTPS。": ["有効なHTTPまたはHTTPSのURLを入力してください。","Enter a valid HTTP or HTTPS URL."],
+    "如需在其他分类中使用，请从「{0}」添加副本。": ["他のカテゴリには「{0}」から追加してください。","To use it elsewhere, add a copy of “{0}”."],
+    "请检查输入的网址。": ["URLを確認してください。","Check the URL."],
+    "该网址已存在于{0}。": ["このURLはすでに{0}にあります。","This URL is already in {0}. "],
+    "这个分类已包含该书签，请选择其他分类。": ["このカテゴリにはすでに登録されています。別のカテゴリを選んでください。","This category already has the bookmark. Choose another."],
+    "书签已更新": ["ブックマークを更新しました","Bookmark updated"],
+    "已添加副本，沿用原书签名称": ["元の名前で追加しました","Copy added with the original name"],
+    "书签已添加": ["ブックマークを追加しました","Bookmark added"],
+    "重命名分类": ["カテゴリ名を変更","Rename category"],
+    "例如 资料查阅": ["例 参考資料","e.g. Reference"],
+    "请填写分类名称。": ["カテゴリ名を入力してください。","Enter a category name."],
+    "已有同名分类，请换一个名称。": ["同じ名前のカテゴリがあります。別の名前を入力してください。","That category already exists. Choose another name."],
+    "分类名称已更新": ["カテゴリ名を変更しました","Category renamed"],
+    "已新建分类": ["カテゴリを作成しました","Category created"],
+    "请先新建一个分类，再移除最后一个分类": ["最後のカテゴリを削除する前に、新しいカテゴリを作成してください","Create another category before removing the last one"],
+    "删除分类": ["カテゴリを削除","Delete category"],
+    "确定删除「{0}」吗？": ["「{0}」を削除しますか？","Delete “{0}”?"],
+    "将其中的 {0} 条书签移到": ["ブックマーク{0}件の移動先","Move bookmarks ({0}) to"],
+    "请选择其他分类来接收书签。": ["移動先のカテゴリを選んでください。","Choose a destination category."],
+    "分类已删除": ["カテゴリを削除しました","Category deleted"],
+    "确认删除分类": ["削除する","Delete category"],
+    "{0} 条重复书签将自动合并，保留目标分类中的原位置。": ["重複する{0}件は移動先の位置を保ってまとめます。","Duplicates merged in place: {0}. "],
+    "{0} 条书签将按原顺序追加到末尾。": ["残りの{0}件は元の順序で末尾に追加します。","Appended in the original order: {0}."],
+    "已导入 {0} 条书签": ["ブックマークを{0}件取り込みました","Bookmarks imported: {0}"],
+    "显示江南水乡插画": ["江南の水郷の風景を表示","Show the waterside landscape"],
+    "紧凑书签": ["ブックマークをコンパクトに表示","Compact bookmarks"],
+    "同步": ["同期","Sync"],
+    "导入 Chrome 书签": ["Chrome ブックマークを取り込む","Import Chrome bookmarks"],
+    "暂无书签": ["ブックマークはありません","No bookmarks"],
+    "、": ["、",", "],
+    "{0} 条": ["{0}件","{0}"],
+    "同时删除这条书签？": ["すべてのカテゴリから削除しますか？","Delete this bookmark everywhere?"],
+    "除了「{0}」，以下分类也在使用「{1}」。": ["「{1}」は「{0}」のほか、次のカテゴリでも使われています。","“{1}” is in “{0}” and the following categories."],
+    "确认后，这条书签会从 {0} 个分类中一起删除。7 秒内可撤销。": ["{0}個のカテゴリから削除します。7秒以内なら元に戻せます。","This removes it from all {0} categories. You have 7 seconds to undo."],
+    "同时删除": ["すべて削除","Delete everywhere"],
+    "全都不删除": ["削除しない","Keep all"],
+    "已删除「{0}」": ["「{0}」を削除しました","Deleted “{0}”"],
+    "原分类已删除，无法恢复到原位置": ["元のカテゴリが削除されたため、復元できません","The original category no longer exists"],
+    "已撤销删除": ["削除を取り消しました","Deletion undone"],
+    "清空搜索后即可折叠分类": ["検索をクリアするとカテゴリを折りたためます","Clear the search to collapse categories"],
+    "上移分类": ["上に移動","Move category up"],
+    "下移分类": ["下に移動","Move category down"],
+    "删除书签": ["ブックマークを削除","Delete bookmark"],
+    "目标分类已有这个网址，书签保留在原位": ["移動先に同じURLがあるため、移動しませんでした","This URL is already there. The bookmark has not moved."],
+    "已调整顺序": ["並び順を変更しました","Order updated"],
+    // 同步设置
+    '同步设置': ['同期設定', 'Sync settings'],
+    '分类和书签的显示顺序': ['カテゴリとブックマークの表示順', 'Category and bookmark order'],
+    '共享排序': ['並び順を共有', 'Shared order'],
+    '同步已勾选分类和分类内的书签顺序': ['選んだカテゴリとその中のブックマークの順序を同期', 'Sync the order of selected categories and their bookmarks.'],
+    '本机独立排序': ['この端末だけ', 'Local order'],
+    '分类和书签的顺序只保存在这台设备': ['カテゴリとブックマークの順序をこの端末だけに保存', 'Keep both orders on this device only.'],
+    '同步分类': ['同期するカテゴリ', 'Categories to sync'],
+    '取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称和网址仍会同步。': ['チェックを外すと、データは残りますが、そのカテゴリと中の項目、並び順の同期は止まります。選択中のカテゴリにもあるブックマークは、名前と URL の同期を続けます。', 'Uncheck a category to keep its data and stop syncing its entries and order. A bookmark that also appears in a selected category will still sync its name and URL.'],
+    '同步设置已保存在本机': ['同期設定をこの端末に保存しました', 'Sync settings saved on this device'],
+    '保存设置': ['設定を保存', 'Save settings'],
+    '已选 {0} / {1}': ['{0} / {1} 選択中', '{0} of {1} selected'],
+  });
+})();

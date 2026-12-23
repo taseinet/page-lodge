@@ -59,8 +59,8 @@ function seed(){
     ['开发工具','code',[['CodePen','codepen.io'],['MDN 参考文档','developer.mozilla.org']]],
     ['生活娱乐','tea',[['Spotify','open.spotify.com'],['哔哩哔哩','bilibili.com']]]
   ];
-  const data={sampleLocale:i18n.locale,compact:false,landscape:true,groups:groups.map(([name,glyph,items])=>({
-    id:uid(),name:t(name),glyph,items:items.map(([title,host])=>({id:uid(),title:t(title),url:'https://'+host+'/'}))
+  const data={sampleLocale:i18n.locale,compact:false,landscape:true,groups:groups.map(([name,glyph,items],index)=>({
+    id:'sample-group-'+index,name:t(name),glyph,items:items.map(([title,host])=>({id:uid(),bookId:'sample-'+host,title:t(title),url:'https://'+host+'/'}))
   }))};
   if(!future)return data;
   data.tasks=['整理本周项目进度','确认首页设计稿','预约周五的会议室','回复合作邮件'].map((title,i)=>({id:uid(),title:t(title),done:i===3,flag:i===0,url:i===1?'https://figma.com/':''}));
@@ -69,10 +69,10 @@ function seed(){
   return data;
 }
 // 书签只保存一次，分类按顺序保存各自的入口。网址仅在创建入口时用于匹配。
-function makeEntry(data,byUrl,title,url,id=uid()){
+function makeEntry(data,byUrl,title,url,id=uid(),bookId=uid()){
   let book=byUrl.get(url);
   if(!book){
-    book={id:uid(),title,url};
+    book={id:bookId,title,url};
     data.books[book.id]=book;
     byUrl.set(url,book);
   }
@@ -87,7 +87,7 @@ function linkBookmarks(data){
       if(seen.has(item.url))return false;
       seen.add(item.url);
       return true;
-    }).map(b=>makeEntry(data,byUrl,b.title,b.url,b.id));
+    }).map(b=>makeEntry(data,byUrl,b.title,b.url,b.id,b.bookId));
   }
   return data;
 }
@@ -147,7 +147,9 @@ function persist(){
   storageNotice();
 }
 function storageNotice(){
-  $('footer span:last-child').textContent=volatile?t('仅本次页面有效，刷新会丢失修改'):t('仅保存在此浏览器');
+  const warning=$('#storage-warning');
+  warning.hidden=!volatile;
+  warning.textContent=volatile?t('仅本次页面有效，刷新会丢失修改'):'';
 }
 function hideToast(){
   clearTimeout(toastTimer);
@@ -171,7 +173,7 @@ function change(fn,msg,allowUndo=false){
   else if(undo)hideToast();
 }
 function setView(next){
-  view=next;term='';filter='';query.value='';taskFilter='全部';
+  view=next;term='';filter=!future&&next==='books'?cards.selectFilter(''):'';query.value='';taskFilter='全部';
   render();window.scrollTo(0,0);
 }
 function clock(){
@@ -193,41 +195,18 @@ const web = input=>{
   }catch{return ''}
 };
 
-// 从本地图标中选取主色。极浅混色保留站点个性，不把原色铺满横条。
-const swatch={
-  'mail.google.com':['#e44747','#eaa442','#5aaa74','#5086d2'],
-  'drive.google.com':['#3884de','#1f9b67','#e7b646'],
-  'figma.com':['#f16c45','#9650d5','#39abc2','#1ab180'],
-  'calendar.google.com':['#477de5','#477de5','#48a967','#e5a941'],
-  'translate.google.com':['#4485ec','#768492'],
-  'slack.com':['#dc4a7c','#dfa040','#20a180','#499bdb'],
-  'chatgpt.com':['#384944'],'notion.so':['#303638'],'github.com':['#363b45'],'youtube.com':['#f33d36'],
-  'docs.google.com':['#347bec'],'trello.com':['#1983ce'],'dribbble.com':['#eb5793'],'unsplash.com':['#3a4249'],
-  'pinterest.com':['#ed3b48'],'behance.net':['#1965e9'],'codepen.io':['#22272b'],'developer.mozilla.org':['#313b43','#3f84cc'],
-  'open.spotify.com':['#21a85f'],'bilibili.com':['#f57195']
-};
-const fallback=['#51897d','#7d8fb1','#a98c67','#5486a0','#8e7c9c'];
-function tileArt(host,title){
-  const palette=swatch[host]||[fallback[[...host].reduce((v,c)=>v+c.codePointAt(0),0)%fallback.length]];
-  const tint=(tone,n)=>`color-mix(in srgb, ${tone} ${n}%, var(--tile-base))`;
-  const paint=palette.length>1?`linear-gradient(110deg,${palette.map(c=>tint(c,8)).join(',')})`:
-    `radial-gradient(ellipse at 50% 50%,${tint(palette[0],9)},${tint(palette[0],5.5)})`;
-  const art=window.siteIcon(host)||`<span class="initial">${esc(Array.from(title)[0]?.toUpperCase())}</span>`;
-  return {style:`--paint:${paint};--tone:${palette[0]}`,content:`<span class="site">${art}</span><span class="ellipsis">${esc(title)}</span>`};
-}
-window.sampleBookmark=(host,title)=>{
-  const art=tileArt(host,title);
-  return `<div class="tile" style="${art.style}"><div class="sample">${art.content}</div></div>`;
-};
-function tile(entry){
-  const item=bookOf(entry);
-  const safe=web(item.url);
-  if(!safe)return '';
-  const art=tileArt(domain(safe),item.title);
-  return `<div class="tile" style="${art.style}" draggable="true" data-book="${entry.id}">
-    <a href="${esc(safe)}" draggable="false" title="${esc(item.title)} · ${esc(safe)}" target="_blank" rel="noopener noreferrer">${art.content}</a>
-    ${button('bookMenu','dots',t('管理书签'),entry.id,'icon more')}</div>`;
-}
+const cards = window.createBookmarkView({
+  menu, bookmarkMenuItems: () => [
+    ['book','edit',t('编辑书签')], ['copyBook','copy',t('添加副本')],
+    ...(future ? [['bookToTask','todos',t('添加到待办')]] : []),
+    ['deleteBook','trash',t('删除书签')]
+  ],
+  key: future ? '' : KEY, area, books: () => db.books, searching: () => !!term,
+  groupsFor, selectedGroup: () => filter, web, esc, button, icon, toast
+});
+const { tile, showMenu } = cards;
+window.sampleBookmark = cards.sampleBookmark;
+if (!future) filter = cards.lastFilter();
 const bookActions = ()=>`<div class="sub-actions">
   ${future?'':button('category','folder',t('新建分类'),'','action')}
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
@@ -284,6 +263,7 @@ function notes(full){
     ${!full&&visible.length>2?button('view','right',t('全部便签'),'notes','more-link'):''}</section>`;
 }
 function render(){
+  if(filter&&!group(filter))filter='';
   const guide=view==='guide';
   document.title=(i18n.locale==='zh-CN'?'页栈':'PageLodge')+' · '+t(labels[view]);
   document.body.classList.toggle('bookmarks-only',!future);
@@ -293,7 +273,6 @@ function render(){
   $('.time-line').hidden=!future;
   $('#book-title').hidden=future;
   $('#book-title').textContent=t('我的书签');
-  $('footer span').textContent=t('页栈 · 交互原型');
   storageNotice();
   $('#nav').hidden=!future;
   $('#nav').setAttribute('aria-label',t('浏览工作台'));
@@ -309,6 +288,7 @@ function render(){
   if(guide)window.renderGuide(area,previewLogo,id=>{previewLogo=id;render()});
   else area.innerHTML=view==='home'?`<div class="desk">${bookList(false)}<aside class="side">${tasks(false)}${notes(false)}</aside></div>`:
     view==='books'?bookList(true):view==='todos'?tasks(true):notes(true);
+  cards.rendered();
 }
 
 function modal(title,body,onSubmit,submitLabel=t('保存'),left='',cancelLabel=''){
@@ -787,17 +767,6 @@ function sync(){
   form.querySelector('[data-do=close]').focus();
 }
 
-let trigger;
-function showMenu(anchor,items){
-  trigger=anchor;
-  menu.innerHTML=items.map(([act,glyph,text])=>button(act,glyph,text,anchor.dataset.id,act.startsWith('delete')?'danger':'')).join('');
-  menu.hidden=false;
-  const rect=anchor.getBoundingClientRect();
-  menu.style.left=Math.max(8,rect.right-menu.offsetWidth)+'px';
-  menu.style.top=Math.max(8,(rect.bottom+menu.offsetHeight+12>innerHeight?rect.top-menu.offsetHeight-4:rect.bottom+4))+'px';
-  for(const el of menu.children)el.setAttribute('role','menuitem');
-  menu.firstElementChild.focus({preventScroll:true});
-}
 function moveCategory(id,step){
   const list=displayGroups().slice(),i=list.indexOf(group(id));
   if(i+step<0||i+step>=list.length)return;
@@ -885,7 +854,7 @@ document.addEventListener('click',e=>{
         change(()=>{db=linkBookmarks(seed());collapsed.clear();setView(future?'home':'books')},t('已恢复示例数据'),true);
       },t('确认恢复'));break;
     case 'undo':undo?.();break;
-    case 'filter':filter=id;render();break;
+    case 'filter':filter=future?id:cards.selectFilter(id);render();break;
     case 'taskFilter':taskFilter=id;render();break;
     case 'fold':
       if(term){toast(t('清空搜索后即可折叠分类'));break}
@@ -907,9 +876,6 @@ document.addEventListener('click',e=>{
     case 'import':importBooks();break;
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;
-    case 'bookMenu':
-      showMenu(target,[['book','edit',t('编辑书签')],['copyBook','copy',t('添加副本')],...(future?[['bookToTask','todos',t('添加到待办')]]:[]),
-        ['deleteBook','trash',t('删除书签')]]);break;
     case 'copyBook':addCopy(id);break;
     case 'bookToTask':editTask(null,bookOf(find(owner(id).items,id)));break;
     case 'deleteBook':deleteBook(id);break;
@@ -922,12 +888,14 @@ document.addEventListener('click',e=>{
     case 'deleteNote':remove(db.notes,id,t('便签已删除'));break;
   }
 });
-window.addEventListener('scroll',()=>menu.hidden=true);
+document.addEventListener('contextmenu', event => {
+  if (!event.defaultPrevented) { menu.hidden = true; }
+});
 window.addEventListener('resize',()=>menu.hidden=true);
 document.addEventListener('keydown',e=>{
   if(dialog.open)return;
   if(!menu.hidden){
-    if(e.key==='Escape'){menu.hidden=true;trigger.focus();return}
+    if(e.key==='Escape'){menu.hidden=true;cards.focusTrigger();return}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();
       const pos=[...menu.children].indexOf(document.activeElement);
@@ -935,8 +903,13 @@ document.addEventListener('keydown',e=>{
     }
     if(e.key==='Tab')menu.hidden=true;
   }
-  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&view!=='guide'&&document.activeElement!==query){
-    e.preventDefault();query.focus();query.select();
+  const ctrlFind=e.ctrlKey&&!e.shiftKey&&(e.key==='f'||e.key==='F'||e.code==='KeyF');
+  const plainSlash=!e.ctrlKey&&e.key==='/'&&document.activeElement!==query;
+  if(view!=='guide'&&!e.isComposing&&!e.metaKey&&!e.altKey&&(ctrlFind||plainSlash)){
+    e.preventDefault();
+    menu.hidden=true;
+    query.focus();
+    query.select();
   }
   if(e.key==='Escape'){clearSearch();query.blur();render()}
 });

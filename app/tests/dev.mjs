@@ -39,6 +39,7 @@ export function preview(files = assets) {
       let body = name === 'reload.js' ? reload : await readFile(files.get(name));
       if (name === 'index.html') {
         body = body.toString().replace("connect-src 'none'", "connect-src 'self'")
+          .replace("img-src 'self'", "img-src 'self' http: https:")
           .replace('</head>', '<script type="module" src="/reload.js"></script></head>');
       }
       response.writeHead(200, { 'Content-Type': types[extname(name)] + '; charset=utf-8' }).end(body);

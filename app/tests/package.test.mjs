@@ -9,7 +9,8 @@ test('Q09 扩展清单、三语资源、标志尺寸及首版文件范围', asyn
   const manifest = JSON.parse(await read('manifest.json'));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.chrome_url_overrides, { newtab: 'index.html' });
-  for (const field of ['permissions', 'host_permissions', 'oauth2', 'background', 'content_scripts']) {
+  assert.deepEqual(manifest.permissions, ['favicon']);
+  for (const field of ['host_permissions', 'oauth2', 'background', 'content_scripts']) {
     assert.equal(manifest[field], undefined);
   }
   for (const lang of ['zh_CN', 'ja', 'en']) {

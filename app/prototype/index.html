@@ -10,6 +10,7 @@
   <link id="favicon" rel="icon" href="brand/a.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script defer src="sites.js"></script>
+  <script defer src="bookmark-view.js"></script>
   <script defer src="import.js"></script>
   <script defer src="sync-messages.js"></script>
   <link rel="stylesheet" href="guide.css">
@@ -29,10 +30,10 @@
       <div class="scenery"></div>
       <h1 id="book-title">我的书签</h1>
       <div class="time-line" hidden><time id="clock"></time><div id="date"></div></div>
-      <label class="search" for="query"><span id="lens"></span><input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="搜索书签、网址和分类" aria-label="筛选书签"><kbd>/</kbd></label>
+      <label class="search" for="query"><span id="lens"></span><input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="搜索书签、网址和分类" aria-label="筛选书签" aria-keyshortcuts="Control+F /"><kbd>Ctrl + F</kbd></label>
     </section>
     <div id="workspace"></div>
-    <footer><span>页栈 · 交互原型</span><span>仅保存在此浏览器</span></footer>
+    <p id="storage-warning" class="muted" role="status" hidden></p>
   </main>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
   <div id="menu" role="menu" hidden></div>

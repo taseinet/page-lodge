@@ -134,7 +134,6 @@
 .guide-type .brand-type { line-height: 1.55; letter-spacing: 1px }
 .guide-type .english-type { color: #51716b; letter-spacing: -.25px }
 .guide-type .book-type { color: #233437 }
-.guide-type .footer-type { color: #748985 }
 .guide-type small { max-width: 100%; font-weight: 400 }
 .guide-bookmarks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tile-gap) }
 .guide-states { align-self: center; margin: 16px 0 }
@@ -153,7 +152,6 @@ html[data-theme="dark"] .guide-sizes img {
 html[data-theme="dark"] .guide-dark { border: 1px solid var(--line) }
 html[data-theme="dark"] .guide-type .english-type { color: var(--main) }
 html[data-theme="dark"] .guide-type .book-type { color: var(--ink) }
-html[data-theme="dark"] .guide-type .footer-type { color: var(--muted) }
 html[data-theme="dark"] .guide-page .guide-download {
     background: var(--main);
     border-color: var(--main);

@@ -31,9 +31,7 @@ async function add(page, name, path, firstGroup) {
 }
 
 async function menu(page, index, command) {
-  const tile = page.locator('.tile').nth(index);
-  await tile.hover();
-  await tile.locator('[data-do="bookMenu"]').click();
+  await page.locator('[data-group] .tile a').nth(index).click({ button: 'right' });
   await page.locator('#menu [data-do="' + command + '"]').click();
 }
 
@@ -49,6 +47,43 @@ async function preview(page, body) {
 
 const folder = (name, body) => '<DT><H3>' + name + '</H3><DL><p>' + body + '</DL><p>';
 const link = (path, name) => '<DT><A HREF="' + site + path + '">' + name + '</A>';
+
+test('E23 Ctrl + F 聚焦并选中筛选词，保留单斜线和弹窗输入', async t => {
+  const { page } = await start(t);
+  const query = page.locator('#query');
+  const hint = page.locator('.search kbd');
+  await page.locator('#tools [data-do="settings"]').focus();
+  await page.keyboard.press('Control+/');
+  assert.ok(!await query.evaluate(el => el === document.activeElement));
+  await page.evaluate(() => window.addEventListener('keydown', event => {
+    if (event.key === 'f' && event.ctrlKey) window.findPrevented = event.defaultPrevented;
+  }));
+  await page.keyboard.press('Control+f');
+  assert.ok(await page.evaluate(() => window.findPrevented));
+  assert.ok(await query.evaluate(el => el === document.activeElement));
+  assert.equal(await query.inputValue(), '');
+  assert.equal(await hint.textContent(), 'Ctrl + F');
+  assert.equal(await query.getAttribute('aria-keyshortcuts'), 'Control+F /');
+  assert.ok(await hint.isVisible());
+  await page.keyboard.type('work/docs');
+  assert.equal(await query.inputValue(), 'work/docs');
+  assert.ok(await hint.isHidden());
+  await page.locator('.brand').focus();
+  await page.keyboard.press('Control+f');
+  assert.deepEqual(await query.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, 9]);
+  await page.keyboard.type('new');
+  assert.equal(await query.inputValue(), 'new');
+  await page.keyboard.press('Escape');
+  assert.equal(await query.inputValue(), '');
+  await page.keyboard.press('/');
+  assert.ok(await query.evaluate(el => el === document.activeElement));
+  await action(page, 'book');
+  await title(page).fill('资料');
+  await page.keyboard.press('Control+f');
+  assert.equal(await page.evaluate(() => window.findPrevented), false);
+  assert.ok(await title(page).evaluate(el => el === document.activeElement));
+  assert.equal(await title(page).inputValue(), '资料');
+});
 
 test('B02–06、L03 新安装为空，副本联动、阻止冲突、跨重载撤销和离线重启', async t => {
   const { page, restart } = await start(t);
@@ -252,4 +287,225 @@ test('G01、G05 范围未设置时全选，主动全不选后重开仍不选，�
   await open();
   assert.equal(await selected.isChecked(), false);
   assert.deepEqual(await titles(page), ['本机']);
+});
+
+test('记住上次选择的分类，刷新、重启和改名后保留，选择全部或删除后回到全部', async t => {
+  const { page, restart } = await start(t);
+  const select = (tab, name) => tab.locator('.filters').getByRole('button', { name, exact: true }).click();
+  const check = async (tab, name, visible = [name]) => {
+    assert.equal(await tab.locator('.filter.active').textContent(), name);
+    assert.deepEqual(await groups(tab), visible);
+  };
+  await preview(page, folder('阅读', link('read', '文章')) + folder('工作', link('work', '邮箱')));
+  await submit(page);
+  await closed(page);
+  await select(page, '工作');
+  await check(page, '工作');
+  await page.reload();
+  await check(page, '工作');
+  const next = (await restart()).page;
+  await check(next, '工作');
+  await action(next, 'catMenu');
+  await next.locator('#menu [data-do="category"]').click();
+  await title(next).fill('办公');
+  await submit(next);
+  await closed(next);
+  await check(next, '办公');
+  await next.reload();
+  await check(next, '办公');
+  await select(next, '全部');
+  const reopened = (await restart()).page;
+  await check(reopened, '全部', ['阅读', '办公']);
+  await select(reopened, '办公');
+  await action(reopened, 'catMenu');
+  await action(reopened, 'deleteCategory');
+  await submit(reopened);
+  await closed(reopened);
+  await check(reopened, '全部', ['阅读']);
+  await reopened.reload();
+  await check(reopened, '全部', ['阅读']);
+});
+
+test('推荐按本机打开次数和最近点击排序，跨分类共用计数，重启保留前十条', async t => {
+  const { page, restart } = await start(t);
+  const links = Array.from({ length: 11 }, (_, i) => link(i + 1, '资料' + (i + 1))).join('');
+  await preview(page, folder('工作', links) + folder('阅读', link(1, '资料1')));
+  await submit(page);
+  await closed(page);
+  assert.equal(await page.locator('.recommendations').count(), 0);
+
+  // 让页面先处理真实点击，再阻止浏览器跳转到测试网址。
+  await page.evaluate(() => {
+    const block = event => { if (event.target.closest('a[href]')) event.preventDefault(); };
+    window.addEventListener('click', block);
+    window.addEventListener('auxclick', block);
+  });
+  const select = name => page.locator('.filters').getByRole('button', { name, exact: true }).click();
+  const book = n => page.locator('.chunk[data-group] a[href="' + site + n + '"]');
+  const check = async (tab, order) => {
+    const urls = order.map(n => site + n);
+    await tab.waitForFunction(first => document.querySelector('.recommendations a')?.href === first,
+      urls[0], { timeout: 5000 });
+    assert.deepEqual(await tab.locator('.recommendations a').evaluateAll(list => list.map(a => a.href)), urls);
+  };
+
+  await select('工作');
+  await book(11).dispatchEvent('auxclick', { button: 2 });
+  await book(1).click();
+  await check(page, [1]);
+  assert.equal(await page.locator('.book-tools ~ .recommendations h2').innerText(), '推荐');
+  assert.equal(await page.locator('.recommendations ~ .chunk[data-group]').count(), 1);
+  await book(2).click({ modifiers: ['Control'] });
+  await book(3).press('Enter');
+  await book(4).click({ button: 'middle' });
+  await check(page, [4, 3, 2, 1]);
+  await select('阅读');
+  await check(page, [4, 3, 2, 1]);
+  await book(1).click();
+  await check(page, [1, 4, 3, 2]);
+  await page.locator('.recommendations a[href="' + site + '2"]').click();
+  await check(page, [2, 1, 4, 3]);
+  await page.locator('#query').fill('资料');
+  assert.ok(await page.locator('.recommendations').isHidden());
+  await page.locator('#query').fill('');
+  await check(page, [2, 1, 4, 3]);
+  await select('工作');
+  for (let n = 5; n <= 11; n++) await book(n).click();
+  const top = [2, 1, 11, 10, 9, 8, 7, 6, 5, 4];
+  await page.locator('.recommendations a[href="' + site + '11"]').waitFor();
+  await check(page, top);
+  await check((await restart()).page, top);
+});
+
+test('不同标签页共用推荐，切换分类不互相覆盖，删除和撤销同步更新推荐', async t => {
+  const { page, context } = await start(t);
+  await preview(page, folder('工作', link(1, '项目')) + folder('阅读', link(2, '文章')));
+  await submit(page);
+  await closed(page);
+  await page.locator('.filters').getByText('工作').click();
+  const other = await context.newPage();
+  other.setDefaultTimeout(5000);
+  await other.goto('chrome://newtab/');
+  assert.equal(await other.locator('.filter.active').innerText(), '工作');
+  await other.locator('.filters').getByText('阅读').click();
+  await page.evaluate(() => window.addEventListener('click', e => e.preventDefault(), { once: true }));
+  await page.locator('[data-group] a').click();
+  for (const tab of [page, other]) {
+    assert.equal(await tab.locator('.recommendations .ellipsis').innerText(), '项目');
+  }
+  assert.equal(await page.locator('.filter.active').innerText(), '工作');
+  await page.locator('.recommendations a').click({ button: 'right' });
+  await action(page, 'deleteBook');
+  await other.locator('.recommendations').waitFor({ state: 'detached' });
+  await action(page, 'undo');
+  await other.locator('.recommendations').waitFor();
+  await page.reload();
+  assert.equal(await page.locator('.filter.active').innerText(), '阅读');
+  assert.equal(await page.locator('.recommendations .ellipsis').innerText(), '项目');
+});
+
+test('推荐区右键拦截浏览器菜单，优先管理当前分类入口，否则按本机显示顺序选择', async t => {
+  const { page } = await start(t);
+  const project = link(1, '项目');
+  await preview(page, folder('工作', project) + folder('阅读', project) + folder('个人', link(2, '文章')));
+  await submit(page);
+  await closed(page);
+  // 让本机的第一个所属分类与导入顺序不同。
+  await page.locator('#tools [data-do="syncOptions"]').click();
+  await page.locator('dialog [value="local"]').check();
+  await submit(page);
+  await closed(page);
+  await action(page, 'catMenu');
+  await action(page, 'moveDown');
+  await page.locator('[data-group] h2').first().filter({ hasText: '阅读' }).waitFor();
+
+  await page.evaluate(() => {
+    window.addEventListener('click', e => { if (e.target.closest('a[href]')) e.preventDefault(); });
+    // 仅观察事件，是否阻止原生菜单由页面决定。
+    window.addEventListener('contextmenu', e => { window.lastMenu = e; }, { capture: true });
+  });
+  await page.locator('[data-group] a[href="' + site + '1"]').first().click();
+  await page.locator('.recommendations a').waitFor();
+  await page.locator('[data-group] a[href="' + site + '2"]').click();
+  const names = page.locator('.recommendations .ellipsis');
+  await names.nth(1).waitFor();
+  const recommended = page.locator('.recommendations a[href="' + site + '1"]');
+  assert.ok(await recommended.evaluate(a => !a.draggable && !a.closest('.tile').draggable));
+  const choose = async command => {
+    await recommended.click({ button: 'right' });
+    assert.ok(await page.evaluate(() => window.lastMenu?.isTrusted && window.lastMenu.defaultPrevented),
+      '推荐区右键没有拦截浏览器菜单');
+    await page.locator('#menu [data-do="' + command + '"]').click();
+  };
+  for (const [filter, expected] of [['全部', '阅读'], ['个人', '阅读'], ['工作', '工作']]) {
+    await page.locator('.filters').getByText(filter, { exact: true }).click();
+    await choose('book');
+    assert.equal(await page.locator('dialog option:checked').textContent(), expected);
+    if (filter !== '工作') await cancel(page);
+  }
+  await title(page).fill('项目资料');
+  await submit(page);
+  await closed(page);
+  await choose('copyBook');
+  assert.deepEqual(await page.locator('dialog option').allTextContents(), ['个人']);
+  await submit(page);
+  await closed(page);
+  await page.locator('.filters').getByText('全部', { exact: true }).click();
+  assert.equal(await page.locator('[data-group]').getByText('项目资料', { exact: true }).count(), 3);
+  assert.deepEqual(await names.allTextContents(), ['文章', '项目资料'], '右键不应增加打开次数');
+  await choose('deleteBook');
+  await submit(page);
+  await closed(page);
+  assert.deepEqual(await names.allTextContents(), ['文章']);
+  assert.equal(await page.locator('[data-group] a[href="' + site + '1"]').count(), 0);
+});
+
+test('书签卡片不再预留三点按钮，右键和 Shift+F10 打开菜单且不触发访问', async t => {
+  const { page, context } = await start(t);
+  await preview(page, folder('工作', link('one', '资料') + link('two', '项目开发参考资料')));
+  await submit(page);
+  await closed(page);
+  await page.setViewportSize({ width: 390, height: 480 });
+  const card = page.locator('[data-group] .tile').last();
+  const anchor = card.locator('a');
+  const popup = page.locator('#menu');
+  const initial = page.url();
+  const opened = [];
+  context.on('page', tab => opened.push(tab.url()));
+  await anchor.hover();
+  await anchor.focus();
+  assert.equal(await page.locator('.tile button, .tile .more').count(), 0);
+  assert.equal(await page.locator('[data-do="catMenu"]').count(), 1);
+  assert.ok(await anchor.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.paddingLeft === style.paddingRight;
+  }), '悬停或聚焦时右侧仍为三点按钮留空');
+
+  for (const part of ['.site', '.ellipsis']) {
+    await card.locator(part).click({ button: 'right' });
+    await popup.waitFor();
+    assert.deepEqual(await popup.getByRole('menuitem').allInnerTexts(), ['编辑书签', '添加副本', '删除书签']);
+    assert.ok(await popup.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    }), '菜单超出视口');
+    await page.mouse.click(5, 5);
+    assert.ok(await popup.isHidden());
+  }
+  await anchor.press('Shift+F10');
+  await popup.locator('[data-do="book"]').waitFor();
+  // 菜单打开前的滚动通知延迟到达时，页面位置没有改变。
+  await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
+  assert.ok(await popup.isVisible());
+  await cancel(page);
+  assert.ok(await popup.isHidden());
+  assert.ok(await anchor.evaluate(el => el === document.activeElement));
+  await page.setViewportSize({ width: 320, height: 320 });
+  await anchor.click({ button: 'right' });
+  await popup.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await popup.waitFor({ state: 'hidden' });
+  assert.equal(page.url(), initial);
+  assert.deepEqual(opened, []);
+  assert.equal(await page.locator('.recommendations').count(), 0);
 });

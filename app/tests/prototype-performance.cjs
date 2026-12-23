@@ -98,7 +98,9 @@ async function main(t) {
             const { x, y, width, height } = link.getBoundingClientRect();
             const hit = document.elementFromPoint(x + width / 2, y + height / 2);
             if (!link.contains(hit)) return resolve(null);
-            tile.querySelector('[data-do="bookMenu"]')?.click();
+            link.dispatchEvent(new MouseEvent('contextmenu', {
+              bubbles: true, cancelable: true, button: 2, clientX: x + width / 2, clientY: y + height / 2
+            }));
             const opened = document.querySelector('#menu:not([hidden]) [data-do="book"]');
             resolve(opened ? performance.now() : null);
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

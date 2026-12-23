@@ -84,11 +84,10 @@
         '英文品牌': ['英語ロゴ', 'English wordmark'],
         '正文': ['本文', 'Body text'],
         '按分类整理书签': ['カテゴリ別にブックマークを整理', 'Organize bookmarks by category'],
-        '页脚': ['フッター', 'Footer'],
         '书签底色': ['ブックマークの背景', 'Bookmark backgrounds'],
-        '单色书签在白底中混入网站主色，从中心的 9% 渐淡到边缘的 5.5%。多色书签按 110° 渐变，每种颜色与白色混合时占 8%。': [
-            '単色の場合は白地にサイトのメインカラーを重ね、中心の 9% から端の 5.5% まで徐々に薄くします。複数色の場合は各色を 8% ずつ白に混ぜ、110° のグラデーションにします。',
-            'For a single color, the site’s main color blends into white, fading from 9% at the center to 5.5% at the edges. Multicolor backgrounds use a 110° gradient, with each color mixed at 8% over white.'
+        '单色书签从中心的 10% 主色渐淡到边缘的 4.5%。多色书签按 110° 渐变，两端混入 6% 原色，中间混入 10%。': [
+            '単色の場合はサイトのメインカラーを中心の 10% から端の 4.5% まで徐々に薄くします。複数色の場合は両端を 6%、中間を 10% とし、110° のグラデーションにします。',
+            'A single color fades from 10% at the center to 4.5% at the edges. Multicolor backgrounds use a 110° gradient with 6% color at the ends and 10% in between.'
         ],
         '按钮状态': ['ボタンの状態', 'Button states'],
         '主按钮高 34 px，文字 13 px。悬停时加深至 #27695f，键盘聚焦时显示 3 px 外框，禁用时不透明度为 48%。': [
@@ -159,7 +158,7 @@
             [16, '英文品牌', '<span lang="en">PageLodge</span>', 600, 'english-type'],
             [14, '正文', text('按分类整理书签'), 400],
             [13.5, '书签名称', text('Google 云端硬盘'), 600, 'book-type'],
-            [13, '按钮', text('保存'), 500], [12, '页脚', text('仅保存在此浏览器'), 400, 'footer-type']
+            [13, '按钮', text('保存'), 500]
         ];
         const [id, plan, title] = logos.find(([key]) => key === previewLogo) || logos[0];
         const source = `brand/${id}.svg`;
@@ -230,7 +229,7 @@
             </section>
             <section class="guide-panel">
                 <h2>${text('书签底色')}</h2>
-                <p>${text('单色书签在白底中混入网站主色，从中心的 9% 渐淡到边缘的 5.5%。多色书签按 110° 渐变，每种颜色与白色混合时占 8%。')}</p>
+                <p>${text('单色书签从中心的 10% 主色渐淡到边缘的 4.5%。多色书签按 110° 渐变，两端混入 6% 原色，中间混入 10%。')}</p>
                 <p>${text('深色模式采用青灰底色 #304643，网站标志的混色比例保持不变。')}</p>
                 <div class="guide-bookmarks" inert>
                     ${window.sampleBookmark('mail.google.com', 'Gmail')}

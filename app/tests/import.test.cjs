@@ -133,8 +133,7 @@ for (const [first, second] of [['公司邮箱', 'Gmail'], ['Gmail', '公司邮�
         assert.equal(initial.books[entries[0].bookId].title, first);
 
         const tile = page.locator(`[data-book="${entries[1].id}"]`);
-        await tile.hover();
-        await tile.locator('[data-do="bookMenu"]').click();
+        await tile.locator('a').click({ button: 'right' });
         await page.locator('#menu [data-do="book"]').click();
         await page.locator('dialog input[name="title"]').fill('工作邮箱');
         await submit(page).click();
@@ -190,4 +189,41 @@ test('I02、V05、V06 忽略脚本和外链资源，危险协议不落库，标�
     const tile = page.locator('.tile a[href="https://example.invalid/safe"]');
     assert.ok((await tile.textContent()).includes('=1+2 & <b>原文</b>'));
     assert.equal(await tile.locator('b').count(), 0);
+});
+
+test('示例页刷新后保留分类和推荐，偏好不会创建书签副本', async t => {
+    const page = await openPage(t);
+    await page.locator('.filters').getByText('开发工具').click();
+    await page.evaluate(() => window.addEventListener('click', e => e.preventDefault(), { once: true }));
+    await page.locator('[data-group] a').first().click();
+    await page.locator('.recommendations a').waitFor();
+    await page.reload();
+    assert.equal(await page.locator('.filter.active').textContent(), '开发工具');
+    assert.equal(await page.locator('.recommendations a').innerText(), 'CodePen');
+    assert.equal(await snapshot(page), null);
+    await page.locator('.filters').getByText('全部').click();
+    await page.reload();
+    assert.equal(await page.locator('.filter.active').textContent(), '全部');
+});
+
+test('原型没有常驻页脚，导入保存失败时仍提示，恢复写入后提示消失', async t => {
+    const page = await openPage(t);
+    const warning = page.locator('#storage-warning');
+    assert.equal(await page.locator('footer').count(), 0);
+    assert.ok(await warning.isHidden());
+    await page.evaluate(() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === 'pagelodge.demo.v2') {
+                Storage.prototype.setItem = write;
+                throw new DOMException('测试写入失败', 'QuotaExceededError');
+            }
+            return write.call(this, key, value);
+        };
+    });
+    await importFile(page, link('https://example.invalid/first', '首条'));
+    await warning.waitFor();
+    assert.match(await warning.innerText(), /刷新会丢失修改/);
+    await importFile(page, link('https://example.invalid/next', '下一条'));
+    assert.ok(await warning.isHidden());
 });

@@ -1,3 +1,4 @@
+import { loadIcons } from './favicons.js';
 import { openLibrary, StaleRevision } from './storage.js';
 import {
   addGroup, append, byUrl, deleteBook, entries, group, groups, hasBook, importItems,
@@ -10,6 +11,7 @@ const $ = selector => document.querySelector(selector);
 const area = $('#workspace'), dialog = $('#dialog'), menu = $('#menu'), query = $('#query');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
 const paths = {
+  spark:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9zM19 2v6m-3-3h6m-2 12v4m-2-2h4',
   search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0zM16 16l5 5',
   cloud:'M7 18H6a4.5 4.5 0 0 1-.5-9A7 7 0 0 1 19 10.5a4 4 0 0 1-1 7.5h-1M9 17l2 2 4-5',
   computer:'M5 4h14a2 2 0 0 1 2 2v10H3V6a2 2 0 0 1 2-2zM1 19h22',
@@ -124,37 +126,16 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false } 
 
 const match = (...values)=>values.join(' ').toLocaleLowerCase().includes(term);
 const domain = url=>new URL(url).hostname.replace(/^www\./,'');
-// 从本地图标中选取主色。极浅混色保留站点个性，不把原色铺满横条。
-const swatch={
-  'mail.google.com':['#e44747','#eaa442','#5aaa74','#5086d2'],
-  'drive.google.com':['#3884de','#1f9b67','#e7b646'],
-  'figma.com':['#f16c45','#9650d5','#39abc2','#1ab180'],
-  'calendar.google.com':['#477de5','#477de5','#48a967','#e5a941'],
-  'translate.google.com':['#4485ec','#768492'],
-  'slack.com':['#dc4a7c','#dfa040','#20a180','#499bdb'],
-  'chatgpt.com':['#384944'],'notion.so':['#303638'],'github.com':['#363b45'],'youtube.com':['#f33d36'],
-  'docs.google.com':['#347bec'],'trello.com':['#1983ce'],'dribbble.com':['#eb5793'],'unsplash.com':['#3a4249'],
-  'pinterest.com':['#ed3b48'],'behance.net':['#1965e9'],'codepen.io':['#22272b'],'developer.mozilla.org':['#313b43','#3f84cc'],
-  'open.spotify.com':['#21a85f'],'bilibili.com':['#f57195']
-};
-const fallback=['#51897d','#7d8fb1','#a98c67','#5486a0','#8e7c9c'];
-function tileArt(host,title){
-  const palette=Object.hasOwn(swatch,host)?swatch[host]:[fallback[[...host].reduce((v,c)=>v+c.codePointAt(0),0)%fallback.length]];
-  const tint=(tone,n)=>`color-mix(in srgb, ${tone} ${n}%, var(--tile-base))`;
-  const paint=palette.length>1?`linear-gradient(110deg,${palette.map(c=>tint(c,8)).join(',')})`:
-    `radial-gradient(ellipse at 50% 50%,${tint(palette[0],9)},${tint(palette[0],5.5)})`;
-  const art=window.siteIcon(host)||`<span class="initial">${esc(Array.from(title)[0]?.toUpperCase())}</span>`;
-  return {style:`--paint:${paint};--tone:${palette[0]}`,content:`<span class="site">${art}</span><span class="ellipsis">${esc(title)}</span>`};
-}
-function tile(entry){
-  const item=bookOf(entry);
-  const safe=web(item.url);
-  if(!safe)return '';
-  const art=tileArt(domain(safe),item.title);
-  return `<div class="tile" style="${art.style}" draggable="true" data-book="${entry.id}">
-    <a href="${esc(safe)}" draggable="false" title="${esc(item.title)} · ${esc(safe)}" target="_blank" rel="noopener noreferrer">${art.content}</a>
-    ${button('bookMenu','dots',t('管理书签'),entry.id,'icon more')}</div>`;
-}
+const cards = window.createBookmarkView({
+  menu, bookmarkMenuItems: () => !saving && [
+    ['book','edit',t('编辑书签')], ['copyBook','copy',t('添加副本')],
+    ['deleteBook','trash',t('删除书签')]
+  ],
+  key: 'pagelodge.local', area, books: () => db.books, searching: () => !!term,
+  groupsFor, selectedGroup: () => filter, web, esc, button, icon, toast, loadIcons
+});
+const { tile, showMenu } = cards;
+filter = cards.lastFilter();
 const bookActions = ()=>`<div class="sub-actions">
   ${button('category','folder',t('新建分类'),'','action')}
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
@@ -195,8 +176,6 @@ function render() {
   $('.brand').setAttribute('aria-label', t('返回书签'));
   $('.scene').setAttribute('aria-label', t('筛选书签'));
   $('#book-title').textContent = t('我的书签');
-  $('footer span').textContent = t('页栈 · 本地开发版');
-  $('footer span:last-child').textContent = t('仅保存在此浏览器');
   $('#tools').innerHTML = button('syncOptions', 'computer', t('本地模式'), '', 'link-button') +
     '<span class="rule"></span>' + button('settings', 'settings', t('设置'));
   document.body.classList.toggle('compact', db.compact);
@@ -204,6 +183,7 @@ function render() {
   query.placeholder = t('搜索书签、网址和分类');
   query.setAttribute('aria-label', query.placeholder);
   area.innerHTML = bookList();
+  cards.rendered();
   showDeletions();
 }
 
@@ -303,7 +283,7 @@ function editCategory(id){
       }
       if (g) group(next, id).name = name;
       else addGroup(next, name);
-    }, g ? t('分类名称已更新') : t('已新建分类'), { latest: !g, reveal: '' });
+    }, g ? t('分类名称已更新') : t('已新建分类'), { latest: !g, reveal: g ? g.id : '' });
   });
 }
 
@@ -402,17 +382,6 @@ function syncOptions(){
   selectedGroups(form);
 }
 
-let trigger;
-function showMenu(anchor,items){
-  trigger=anchor;
-  menu.innerHTML=items.map(([act,glyph,text])=>button(act,glyph,text,anchor.dataset.id,act.startsWith('delete')?'danger':'')).join('');
-  menu.hidden=false;
-  const rect=anchor.getBoundingClientRect();
-  menu.style.left=Math.max(8,rect.right-menu.offsetWidth)+'px';
-  menu.style.top=Math.max(8,(rect.bottom+menu.offsetHeight+12>innerHeight?rect.top-menu.offsetHeight-4:rect.bottom+4))+'px';
-  for(const el of menu.children)el.setAttribute('role','menuitem');
-  menu.firstElementChild.focus({preventScroll:true});
-}
 function moveCategory(id, step) {
   const list = displayGroups();
   const target = list[list.findIndex(g => g.id === id) + step];
@@ -469,11 +438,11 @@ document.addEventListener('click',e=>{
   const {do:action,id}=target.dataset;
   switch(action){
     case 'close':dialog.close();break;
-    case 'view': clearSearch(); filter = ''; render(); window.scrollTo(0, 0); break;
+    case 'view': clearSearch(); filter = cards.selectFilter(''); render(); window.scrollTo(0, 0); break;
     case 'settings':settings();break;
     case 'syncOptions':syncOptions();break;
     case 'undo':undo(id);break;
-    case 'filter':filter=id;render();break;
+    case 'filter':filter=cards.selectFilter(id);render();break;
     case 'fold':
       if(term){toast(t('清空搜索后即可折叠分类'));break}
       if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
@@ -494,19 +463,19 @@ document.addEventListener('click',e=>{
     case 'import':importBooks();break;
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;
-    case 'bookMenu':
-      showMenu(target, [['book','edit',t('编辑书签')],['copyBook','copy',t('添加副本')],
-        ['deleteBook','trash',t('删除书签')]]);break;
     case 'copyBook':addCopy(id);break;
     case 'deleteBook':confirmDeletion(id);break;
   }
 });
-window.addEventListener('scroll',()=>{menu.hidden=true;refresh()});
+document.addEventListener('contextmenu', event => {
+  if (!event.defaultPrevented) { menu.hidden = true; refresh(); }
+});
+window.addEventListener('scroll', refresh);
 window.addEventListener('resize',()=>{menu.hidden=true;refresh()});
 document.addEventListener('keydown',e=>{
   if(dialog.open)return;
   if(!menu.hidden){
-    if(e.key==='Escape'){menu.hidden=true;trigger.focus();refresh();return}
+    if(e.key==='Escape'){menu.hidden=true;cards.focusTrigger();refresh();return}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();
       const pos=[...menu.children].indexOf(document.activeElement);
@@ -514,8 +483,14 @@ document.addEventListener('keydown',e=>{
     }
     if(e.key==='Tab'){menu.hidden=true;refresh()}
   }
-  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&document.activeElement!==query){
-    e.preventDefault();query.focus();query.select();
+  const ctrlFind=e.ctrlKey&&!e.shiftKey&&(e.key==='f'||e.key==='F'||e.code==='KeyF');
+  const plainSlash=!e.ctrlKey&&e.key==='/'&&document.activeElement!==query;
+  if(!e.isComposing&&!e.metaKey&&!e.altKey&&(ctrlFind||plainSlash)){
+    e.preventDefault();
+    menu.hidden=true;
+    query.focus();
+    query.select();
+    refresh();
   }
   if(e.key==='Escape'){clearSearch();query.blur();render()}
 });

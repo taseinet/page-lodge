@@ -11,9 +11,9 @@ const prototype = resolve(here, '../prototype');
 const idb = join(here, 'node_modules/idb');
 // 浏览器预览与本地扩展共用同一份页面资源清单。
 export const assets = new Map([
-  ...['index.html', 'style.css', 'i18n.js', 'workspace.js', 'bookmarks.js', 'storage.js']
+  ...['index.html', 'style.css', 'i18n.js', 'workspace.js', 'bookmarks.js', 'storage.js', 'favicons.js']
     .map(name => [name, join(source, name)]),
-  ...['lake.svg', 'brand/a.svg', 'sites.js', 'import.js'].map(name => [name, join(prototype, name)]),
+  ...['lake.svg', 'brand/a.svg', 'sites.js', 'bookmark-view.js', 'import.js'].map(name => [name, join(prototype, name)]),
   ['idb.js', join(idb, 'build/index.js')]
 ]);
 const labels = {

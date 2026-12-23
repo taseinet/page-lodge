@@ -42,9 +42,17 @@ async function checkLayout(page, settings) {
 }
 
 async function checkContent(page) {
+  assert.equal(await page.locator('footer').count(), 0);
   assert.equal(await page.locator('.chunk h2').textContent(), category);
   assert.equal(await page.locator('.tile .ellipsis').textContent(), title);
   assert.equal(await page.locator('.tile a').getAttribute('href'), url);
+  assert.equal(await page.locator('.tile a').getAttribute('title'), title + ' · ' + url);
+  const lines = await page.locator('.tile .ellipsis').evaluate(el => {
+    const style = getComputedStyle(el);
+    return [Math.round(el.clientHeight / parseFloat(style.lineHeight)), style.webkitLineClamp,
+      el.scrollHeight > el.clientHeight, el.scrollWidth <= el.clientWidth + 1];
+  });
+  assert.deepEqual(lines, [2, '2', true, true], '长名称在第二行末尾省略，不横向溢出');
 }
 
 test('Q07 本地版三语、外观和长文本，切换后重开仍保留偏好及书签原文', async t => {

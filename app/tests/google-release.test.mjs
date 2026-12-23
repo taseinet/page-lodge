@@ -37,13 +37,12 @@ test('统一交付包的权限、资源和真实后台启动，未点击连接�
   assert.equal(await page.locator('#sync-welcome').count(), 0);
 });
 
-test('统一新标签页模拟授权与表格，确认后写入，浏览器重启后重新授权找回原表并停止同步', async t => {
-  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-mock-'));
-  await build(tmp.path, client);
+async function buildMock(path) {
+  await build(path, client);
   for (const file of ['google-fake.mjs','google-config.mjs']) {
-    await copyFile(new URL(file, import.meta.url), join(tmp.path, file));
+    await copyFile(new URL(file, import.meta.url), join(path, file));
   }
-  const bg = join(tmp.path, 'google-background.js');
+  const bg = join(path, 'google-background.js');
   const source = await readFile(bg, 'utf8');
   // 跨浏览器进程只保留模拟云端文件。令牌交给真实的会话存储管理。
   await writeFile(bg, `
@@ -60,6 +59,47 @@ test('统一新标签页模拟授权与表格，确认后写入，浏览器重�
       });
     };
   ` + source);
+}
+
+test('首次建表三语提示实际目录，目录已共享时拒绝写入并保留重试入口', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-folders-'));
+  await buildMock(tmp.path);
+  const { page, context } = await openExtension(t, tmp.path, 'index.html');
+  context.setDefaultTimeout(7000);
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await worker.evaluate(() => provider.folders.push({
+    id: 'home', name: 'PageLodge', parents: ['root'], mimeType: 'application/vnd.google-apps.folder',
+    appProperties: { pageLodge: 'pagelodge-root-v2' }, capabilities: { canAddChildren: true },
+    ownedByMe: true, shared: true, trashed: false
+  }));
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const [language, notice, error] of [
+    ['zh-CN', /确认后/, /无法确认/], ['ja', /確認後/, /確認できません/], ['en', /Once you confirm/, /Couldn’t verify/]
+  ]) {
+    await page.locator('#tools [data-do=settings]').click();
+    await page.locator('dialog [name=language]').selectOption(language);
+    await page.locator('dialog [data-do=syncOptions]').click();
+    await page.locator('dialog [data-do=connectGoogle]').click();
+    await page.locator('#sync-summary').waitFor();
+    const message = await page.locator('.sync-connection').innerText();
+    assert.match(message, notice);
+    assert.match(message, /PageLodge\/Bookmarks/);
+    const submit = page.locator('dialog button[type=submit]');
+    await submit.click();
+    const warning = page.locator('dialog .error:visible').filter({ hasText: error });
+    await warning.waitFor();
+    assert.match(await warning.innerText(), /PageLodge\/Bookmarks/);
+    assert.ok(await submit.isEnabled());
+    assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.keyboard.press('Escape');
+  }
+  assert.equal(await worker.evaluate(() => provider.calls.some(item => item.method !== 'GET')), false);
+});
+
+test('统一新标签页模拟授权与表格，确认后写入，浏览器重启后重新授权找回原表并停止同步', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-mock-'));
+  await buildMock(tmp.path);
   let { page, context, restart } = await openExtension(t, tmp.path);
   context.setDefaultTimeout(7000);
   let state = page.locator('#tools [data-do=syncOptions]');
@@ -82,13 +122,14 @@ test('统一新标签页模拟授权与表格，确认后写入，浏览器重�
   await page.locator('#sync-welcome [data-do=connectGoogle]').click();
   await page.locator('#sync-summary').waitFor();
   assert.match(await page.locator('.sync-connection').innerText(), /测试用户/);
+  assert.match(await page.locator('.sync-connection').innerText(), /PageLodge\/Bookmarks/);
   assert.equal(await writes(), 0);
   await submit();
   await state.filter({ hasText: '已同步' }).waitFor();
-  assert.equal(await writes(), 3);
+  assert.equal(await writes(), 5);
   await add('two');
   await state.filter({ hasText: '已同步' }).waitFor();
-  assert.equal(await writes(), 4);
+  assert.equal(await writes(), 6);
   assert.equal(await worker.evaluate(() => provider.files.length), 1);
   assert.equal(await worker.evaluate(async () => (await chrome.alarms.getAll()).length), 1);
   assert.equal(await worker.evaluate(() => globalThis.grants), 1);

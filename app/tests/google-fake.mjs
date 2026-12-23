@@ -29,6 +29,7 @@ function initialize(file, requests) {
 
 export function fakeGoogle(state = {}) {
   const files = state.files ??= [];
+  const folders = state.folders ??= [];
   const calls = [];
   const identity = {
     async getAuthToken() { return { token: 'offline-test', grantedScopes: [scope] }; },
@@ -45,21 +46,34 @@ export function fakeGoogle(state = {}) {
       return Response.json({ user: { permissionId: 'userA', displayName: '测试用户' } });
     }
     if (method === 'GET' && path === drive + '/files') {
-      const marker = searchParams.get('q')?.match(/key='pageLodge' and value='([^']+)'/)?.[1];
-      const visible = files.filter(f => !marker || f.appProperties?.pageLodge === marker);
+      const query = searchParams.get('q') ?? '';
+      const marker = query.match(/key='pageLodge' and value='([^']+)'/)?.[1];
+      const visible = [...files, ...folders].filter(f => (!marker || f.appProperties?.pageLodge === marker) &&
+        (!query.includes("'root' in parents") || f.parents?.includes('root')));
       return Response.json({ files: visible.map(metadata), incompleteSearch: false });
     }
     if (method === 'POST' && path === drive + '/files') {
-      const { name, description, mimeType, appProperties } = body;
+      const { name, description, mimeType, appProperties, parents = ['root'] } = body;
+      if (!Array.isArray(parents) || parents.length !== 1) return failure(400);
+      const parent = folders.find(f => f.id === parents[0]);
+      if (parents[0] !== 'root' && (!parent || parent.trashed)) return failure(404);
+      if (parent && !parent.capabilities.canAddChildren) return failure(403);
       const file = {
-        id: crypto.randomUUID(), name, description, mimeType, appProperties, ownedByMe: true, shared: false,
-        trashed: false, capabilities: { canEdit: true },
-        sheets: [{ properties: { sheetId: 0, title: 'Sheet1' } }], rows: []
+        id: crypto.randomUUID(), name, mimeType, appProperties, parents, ownedByMe: true,
+        shared: parent?.shared ?? false, trashed: false, capabilities: { canEdit: true }
       };
-      files.push(file);
+      if (mimeType === 'application/vnd.google-apps.folder') {
+        file.capabilities.canAddChildren = true;
+        folders.push(file);
+      } else {
+        file.description = description;
+        file.sheets = [{ properties: { sheetId: 0, title: 'Sheet1' } }];
+        file.rows = [];
+        files.push(file);
+      }
       return Response.json(metadata(file));
     }
-    const item = files.find(f => path === drive + '/files/' + f.id);
+    const item = [...files, ...folders].find(f => path === drive + '/files/' + f.id);
     if (item && method === 'GET') return Response.json(metadata(item));
     if (!path.startsWith(sheets)) return failure(404);
     const spreadsheetId = path.slice(sheets.length).split(/[/:]/, 1)[0];
@@ -87,5 +101,5 @@ export function fakeGoogle(state = {}) {
     });
   }
 
-  return { identity, request, files, calls };
+  return { identity, request, files, folders, calls };
 }

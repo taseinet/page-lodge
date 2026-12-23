@@ -74,6 +74,8 @@
     '仅在本机使用': ['この端末だけで使う', 'Use on this device only'],
     '连接 Google': ['Google に接続', 'Connect Google'],
     '确认同步范围后，页栈才会把所选书签保存到你的 Google 表格。': ["同期範囲を確認してから、選んだブックマークを自分の Google スプレッドシートに保存します。","Only after you confirm will PageLodge save the selected bookmarks to your Google Sheet."],
+    '确认后，页栈会在你的 Google 云端硬盘「PageLodge/Bookmarks」文件夹中创建同步表，保存所选书签。': ['確認後、Google ドライブの「PageLodge/Bookmarks」フォルダに同期用のシートを作成し、選択したブックマークを保存します。', 'Once you confirm, PageLodge will create a spreadsheet in the PageLodge/Bookmarks folder in Google Drive to save the selected bookmarks.'],
+    '无法确认 Google 云端硬盘中的「PageLodge/Bookmarks」文件夹。请检查目录是否重复、已共享或不可写。': ['Google ドライブの「PageLodge/Bookmarks」フォルダを確認できません。重複や共有の有無、書き込み権限を確認してください。', 'Couldn’t verify the PageLodge/Bookmarks folder in Google Drive. Check for duplicate folders, sharing, and write access.'],
     '同步已暂停': ["同期を一時停止","Sync paused"],
     '待同步': ["同期待ち","Sync pending"],
     '已同步': ["同期済み","Synced"],

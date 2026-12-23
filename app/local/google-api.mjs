@@ -147,7 +147,11 @@ async function replay(fileId, rows) {
 
 export async function authorize({ identity, request, current, interactive = false }) {
   const { openLog, ...api } = await openGoogle({ identity, request, current, interactive }, {
-    marker: 'pagelodge-sync-v1', header, wrapHeader: true, silentAppend: true
+    marker: 'pagelodge-sync-v1', header, wrapHeader: true, silentAppend: true,
+    folders: [
+      { name: 'PageLodge', marker: 'pagelodge-root-v2' },
+      { name: 'Bookmarks', marker: 'pagelodge-bookmarks-v2' }
+    ]
   });
 
   async function inspect(file) {

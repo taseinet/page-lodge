@@ -8,6 +8,15 @@ const book = data => data.books[data.groups[0].items[0].bookId];
 const add = (data, title) => append(data, data.groups[0], title, 'https://example.invalid/' + title);
 const appends = google => google.calls.filter(call => call.url.includes(':append'));
 
+function checkNewTable(google) {
+  assert.deepEqual(google.folders.map(folder => folder.name), ['PageLodge', 'Bookmarks']);
+  const [home, bookmarks] = google.folders;
+  assert.deepEqual(home.parents, ['root']);
+  assert.deepEqual(bookmarks.parents, [home.id]);
+  assert.equal(google.files.length, 1);
+  assert.deepEqual(google.files[0].parents, [bookmarks.id]);
+}
+
 function sample() {
   const local = emptyLibrary();
   addGroup(local, '工作');
@@ -68,7 +77,7 @@ function device(google, initial = emptyLibrary()) {
   return dev;
 }
 
-test('拒绝授权、取消预览、更换预览或本机版本变化时不建表也不发送书签', async () => {
+test('拒绝授权、取消预览、更换预览或本机版本变化时不建目录、不建表也不发送书签', async () => {
   const google = fakeGoogle();
   const dev = device(google, sample());
   const getToken = google.identity.getAuthToken;
@@ -83,9 +92,138 @@ test('拒绝授权、取消预览、更换预览或本机版本变化时不建�
   await assert.rejects(dev.confirm(cancelled), { code: 'changed' });
   dev.edit(local => add(local, 'b'));
   await assert.rejects(dev.confirm(next), { code: 'changed' });
+  assert.equal(google.folders.length, 0);
   assert.equal(google.files.length, 0);
   assert.ok(google.calls.every(call => call.method === 'GET'));
   assert.equal(dev.read().groups[0].items.length, 2);
+});
+
+test('空库确认后才在根目录的 PageLodge/Bookmarks 建表，第二台设备和后台核对均沿用原表', async () => {
+  const google = fakeGoogle(), a = device(google), b = device(google);
+  const preview = await a.preview();
+  assert.equal(preview.exists, false);
+  assert.equal(google.folders.length, 0);
+  assert.equal(google.files.length, 0);
+  await a.confirm(preview);
+  checkNewTable(google);
+  assert.equal(google.files[0].rows.length, 1);
+  google.calls.length = 0;
+  await b.connect();
+  await a.sync();
+  assert.equal(b.read().google.fileId, a.read().google.fileId);
+  assert.ok(google.calls.every(call => call.method === 'GET'));
+});
+
+test('已有空表或非空表位于根目录、个人目录或旧版中文目录时，沿用原表及原位置', async () => {
+  for (const initial of [emptyLibrary(), sample()]) {
+    const source = fakeGoogle();
+    await device(source, initial).connect();
+    const [root, books] = source.folders;
+    root.name = '页栈';
+    root.appProperties.pageLodge = 'pagelodge-root-v1';
+    books.name = '书签';
+    books.appProperties.pageLodge = 'pagelodge-bookmarks-v1';
+    for (const parent of ['root', 'personal', books.id]) {
+      // 个人文件夹可能不在插件授权范围内，仍应能按文件标识找回同步表。
+      const folders = parent === books.id ? source.folders : [];
+      const file = structuredClone(source.files[0]);
+      file.parents = [parent];
+      const google = fakeGoogle({ files: [file], folders: structuredClone(folders) });
+      const dev = device(google);
+      await dev.connect();
+      assert.equal(dev.read().google.fileId, file.id);
+      assert.deepEqual(dev.read().books, initial.books);
+      assert.ok(google.calls.every(call => call.method === 'GET'));
+      dev.edit(data => addGroup(data, '新分类'));
+      await dev.sync();
+      assert.equal(dev.read().google.pending, false);
+      assert.equal(appends(google).length, 1);
+      assert.ok(appends(google)[0].url.includes('/' + file.id + '/'));
+      assert.deepEqual(google.folders, folders);
+      assert.equal(google.files.length, 1);
+      assert.deepEqual(file.parents, [parent]);
+    }
+  }
+});
+
+test('预览空库后另一台设备先建表，原预览不能再建目录或建表', async () => {
+  const google = fakeGoogle(), a = device(google, sample());
+  const preview = await a.preview();
+  await device(google).connect();
+  google.calls.length = 0;
+  await assert.rejects(a.confirm(preview), { code: 'changed' });
+  assert.ok(google.calls.every(call => call.method === 'GET'));
+  assert.equal(a.read().google, undefined);
+  checkNewTable(google);
+});
+
+test('准备目录期间另一台设备建表，停止本次创建，重新连接后沿用对方的表', async () => {
+  const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+  a.request = async (url, options) => {
+    const response = await google.request(url, options);
+    if (options.method === 'POST' && google.folders.length === 2) {
+      a.request = google.request;
+      await b.connect();
+    }
+    return response;
+  };
+  await assert.rejects(a.confirm(await a.preview()), { code: 'changed' });
+  checkNewTable(google);
+  assert.equal(appends(google).length, 0);
+  await a.connect();
+  assert.equal(a.read().google.fileId, b.read().google.fileId);
+  assert.equal(appends(google).length, 1);
+});
+
+test('两级目录分别丢失创建回执，重启后再次确认可复用已建目录并完成同步', async () => {
+  for (const name of ['PageLodge', 'Bookmarks']) {
+    const google = fakeGoogle(), dev = device(google, sample());
+    dev.request = async (url, options) => {
+      const response = await google.request(url, options);
+      const { method, body } = google.calls.at(-1);
+      if (method === 'POST' && body.mimeType === 'application/vnd.google-apps.folder' && body.name === name) {
+        throw new Error('目录创建回执丢失');
+      }
+      return response;
+    };
+    await assert.rejects(dev.confirm(await dev.preview()), { code: 'network' });
+    assert.equal(google.folders.at(-1).name, name);
+    assert.equal(google.files.length, 0);
+    assert.equal(dev.read().google, undefined);
+    const ids = google.folders.map(folder => folder.id);
+    dev.restart();
+    dev.request = google.request;
+    google.calls.length = 0;
+    const preview = await dev.preview();
+    assert.equal(preview.exists, false);
+    assert.ok(google.calls.every(call => call.method === 'GET'));
+    await dev.confirm(preview);
+    await dev.sync();
+    checkNewTable(google);
+    assert.deepEqual(google.folders.slice(0, ids.length).map(folder => folder.id), ids);
+    assert.equal(dev.read().google.pending, false);
+    assert.equal(appends(google).length, 1);
+  }
+});
+
+test('创建首级目录时本机发生编辑，停止后续写入，重新确认后同步新内容', async () => {
+  const google = fakeGoogle(), dev = device(google, sample());
+  dev.request = async (url, options) => {
+    const response = await google.request(url, options);
+    if (options.method === 'POST') {
+      dev.request = google.request;
+      dev.edit(data => add(data, 'b'));
+    }
+    return response;
+  };
+  await assert.rejects(dev.confirm(await dev.preview()), { code: 'changed' });
+  assert.equal(google.folders.length, 1);
+  assert.equal(google.files.length, 0);
+  await dev.connect();
+  checkNewTable(google);
+  const other = device(google);
+  await other.connect();
+  assert.equal(other.read().groups[0].items.length, 2);
 });
 
 test('首次仅同步已选分类，第二台设备取回并双向合并离线改名、网址与新增', async () => {
@@ -135,13 +273,23 @@ test('建表和追加分别丢回执，重启后按原标识找回，后来的�
   const google = fakeGoogle(), a = device(google, sample());
   a.request = async (url, options) => {
     const response = await google.request(url, options);
-    if (options.method === 'POST') throw new Error('建表回执丢失');
+    const { method, body } = google.calls.at(-1);
+    if (method === 'POST' && body.mimeType === 'application/vnd.google-apps.spreadsheet') {
+      throw new Error('建表回执丢失');
+    }
     return response;
   };
   await assert.rejects(a.confirm(await a.preview()), { code: 'network' });
-  assert.equal(google.files.length, 1);
+  checkNewTable(google);
+  assert.equal(google.files[0].rows.length, 0);
+  const original = google.files[0].id;
   a.restart();
   a.request = google.request;
+  // 建表结果不明时，不能在已经移出目标目录的空文件中继续初始化。
+  google.files[0].parents = ['root'];
+  await assert.rejects(async () => a.confirm(await a.preview()), { code: 'folder' });
+  assert.equal(google.files[0].rows.length, 0);
+  google.files[0].parents = [google.folders[1].id];
   await a.confirm(await a.preview());
   a.request = async (url, options) => {
     const response = await google.request(url, options);
@@ -160,7 +308,8 @@ test('建表和追加分别丢回执，重启后按原标识找回，后来的�
   await b.connect();
   assert.equal(book(b.read()).title, '后来的编辑');
   assert.equal(appends(google).length, 2);
-  assert.equal(google.files.length, 1);
+  checkNewTable(google);
+  assert.equal(a.read().google.fileId, original);
   assert.equal(a.read().google.pending, false);
 });
 

@@ -148,13 +148,17 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     let file = await locate(api, local.google);
     if (file?.id !== proof.fileId || file?.appProperties.attempt !== proof.attempt) fail('changed');
     if (!file || proof.unfinished) {
-      const attempt = await get('google-creation');
+      let attempt = await get('google-creation');
       if (!file) {
         if (attempt) fail('pending');
         const id = uid();
-        await db.put('libraries', { id, accountId: api.accountId }, 'google-creation');
-        try { file = await api.create(id); }
-        catch (error) {
+        // 目录准备失败时尚未发出建表请求，下次可重新核对目录并继续。
+        try {
+          file = await api.create(id, parentId => {
+            attempt = { id, accountId: api.accountId, parentId };
+            return db.put('libraries', attempt, 'google-creation');
+          });
+        } catch (error) {
           // 明确未发出或凭据被拒绝时才撤销意图，响应丢失时保留原标识。
           if (error.code === 'changed' || error.code === 'authorization' || error.reason === 'rejected') {
             await db.delete('libraries', 'google-creation');
@@ -164,7 +168,7 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
       } else if (!attempt || attempt.ready || attempt.id !== proof.attempt || attempt.accountId !== api.accountId) {
         fail('unsafe');
       }
-      await api.initialize(file);
+      await api.initialize(file, attempt.parentId);
       await db.put('libraries', { id: file.appProperties.attempt, accountId: api.accountId, ready: true }, 'google-creation');
       if ((await locate(api))?.id !== file.id) fail('pending');
     }

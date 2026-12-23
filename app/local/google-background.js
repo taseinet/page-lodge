@@ -72,7 +72,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     default: return;
   }
   operation.then(data => reply({ ok: true, data }), error => {
-    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'conflict', 'missingBase'];
+    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'folder', 'conflict', 'missingBase'];
     const reason = /^A\d{2}$/.test(error?.reason) ? error.reason : undefined;
     reply({ ok: false, error: codes.includes(error?.code) ? error.code : 'unsafe', reason });
   });

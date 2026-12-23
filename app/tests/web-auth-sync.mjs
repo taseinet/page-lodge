@@ -47,7 +47,7 @@ function simulate(provider, client, scope) {
     invalid, grants: states.size, requests: provider.calls.length, files: provider.files.length,
     writes: provider.calls.filter(call => call.method === 'POST').length
   });
-  globalThis.remote = provider.files;
+  globalThis.remote = { files: provider.files, folders: provider.folders };
 }
 
 async function verify(name, path, previous) {
@@ -83,11 +83,15 @@ async function verify(name, path, previous) {
       await submit();
     }
 
-    // 顺序接力只传递模拟服务的文件快照，各端的本机库和授权凭据始终隔离。
-    const receive = files => worker.evaluate(input => {
-      globalThis.remote.splice(0, globalThis.remote.length, ...input);
-    }, files);
-    const existing = !!previous?.length;
+    // 顺序接力只传递模拟服务的表格和目录，各端的本机库和授权凭据始终隔离。
+    const snapshot = () => worker.evaluate(() => globalThis.remote);
+    const receive = remote => worker.evaluate(input => {
+      for (const key of ['files', 'folders']) {
+        const items = globalThis.remote[key];
+        items.splice(0, items.length, ...input[key]);
+      }
+    }, remote);
+    const existing = !!previous?.files.length;
     await page.locator('#sync-welcome').waitFor();
     assert.equal(await page.locator('.tile').count(), 0);
     if (existing) await receive(previous);
@@ -100,12 +104,17 @@ async function verify(name, path, previous) {
     if (!existing) assert.deepEqual(await stats(), { invalid: false, grants: 1, requests: 2, writes: 0, files: 0 });
     await submit();
     await synced.waitFor();
-    assert.equal((await stats()).writes, existing ? 0 : 3);
+    assert.equal((await stats()).writes, existing ? 0 : 5);
+    const { folders, files: tables } = await snapshot();
+    assert.deepEqual(folders.map(f => f.name), ['PageLodge', 'Bookmarks']);
+    assert.deepEqual(folders[0].parents, ['root']);
+    assert.deepEqual(folders[1].parents, [folders[0].id]);
+    assert.deepEqual(tables.map(f => f.parents), [[folders[1].id]]);
+    if (existing) assert.deepEqual(folders, previous.folders);
 
     if (previous) {
       const titles = () => page.locator('.tile a .ellipsis').allTextContents();
       const both = ['测试书签1', '测试书签2'];
-      const snapshot = () => worker.evaluate(() => globalThis.remote);
       assert.deepEqual(await titles(), name === 'ego-lite' ? both : both.slice(0, 1));
       if (name === 'chrome') {
         const updated = await verify('msedge', path, await snapshot());
@@ -120,28 +129,31 @@ async function verify(name, path, previous) {
       }
       await synced.waitFor();
       assert.deepEqual(await titles(), both);
-      const files = await snapshot();
+      const remote = await snapshot();
+      const { files } = remote;
       assert.equal(files.length, 1);
+      assert.deepEqual(remote.folders, folders);
       if (existing) {
-        assert.equal(files[0].id, previous[0].id);
-        assert.deepEqual(files[0].appProperties, previous[0].appProperties);
-        const oldRows = previous[0].rows;
+        const [original] = previous.files;
+        assert.equal(files[0].id, original.id);
+        assert.deepEqual(files[0].appProperties, original.appProperties);
+        const oldRows = original.rows;
         assert.deepEqual(files[0].rows.slice(0, oldRows.length), oldRows);
         if (name === 'msedge') assert.ok(files[0].rows.length > oldRows.length);
-        else assert.deepEqual(files, previous);
+        else assert.deepEqual(remote, previous);
       }
       const audit = await stats();
       assert.equal(audit.invalid, false);
       assert.equal(audit.grants, 1);
-      assert.equal(audit.writes, { chrome: 3, msedge: 1, 'ego-lite': 0 }[name]);
-      return files;
+      assert.equal(audit.writes, { chrome: 5, msedge: 1, 'ego-lite': 0 }[name]);
+      return remote;
     }
 
     await add(2);
     await synced.waitFor();
     const before = await stats();
     assert.equal(before.grants, 1);
-    assert.equal(before.writes, 4);
+    assert.equal(before.writes, 6);
     assert.equal(before.files, 1);
     assert.ok(await hasGrant());
 
@@ -159,7 +171,7 @@ async function verify(name, path, previous) {
     const after = await stats();
     assert.equal(after.invalid, false);
     assert.equal(after.grants, 3);
-    assert.equal(after.writes, 5);
+    assert.equal(after.writes, 7);
     assert.equal(after.files, 1);
 
     await state.click();
@@ -171,7 +183,7 @@ async function verify(name, path, previous) {
     assert.deepEqual(await stats(), after);
     assert.equal(await worker.evaluate(async () => (await chrome.alarms.getAll()).length), 0);
     assert.equal(await hasGrant(), false);
-    console.log(name, '模拟验证通过，已核对首次确认、凭据复用、会话失效、账号隔离、恢复和停止同步');
+    console.log(name, '模拟验证通过，已核对首次确认、目录层级、凭据复用、会话失效、账号隔离、恢复和停止同步');
   } finally {
     await context.close();
   }
@@ -191,6 +203,6 @@ await writeFile(bg, "import './simulate.mjs';\n" + await readFile(bg, 'utf8'));
 const names = process.argv.slice(2);
 for (const name of names.length ? names : Object.keys(browsers)) await verify(name, extension.path);
 if (!names.length) {
-  await verify('chrome', extension.path, []);
+  await verify('chrome', extension.path, { files: [], folders: [] });
   console.log('同表模拟验证通过，Chrome 建表，Edge 追加，ego-lite 和原 Chrome 均读回两条书签');
 }

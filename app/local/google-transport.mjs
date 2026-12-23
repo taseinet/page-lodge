@@ -2,10 +2,14 @@
 const drive = 'https://www.googleapis.com/drive/v3';
 const sheets = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const mimeType = 'application/vnd.google-apps.spreadsheet';
+const folderType = 'application/vnd.google-apps.folder';
 const scope = 'https://www.googleapis.com/auth/drive.file';
-const fileFields = 'id,name,mimeType,appProperties,ownedByMe,shared,trashed,capabilities(canEdit)';
+const commonFields = 'id,name,mimeType,appProperties,ownedByMe,shared,trashed,parents';
+const fileFields = commonFields + ',capabilities(canEdit)';
+const folderFields = commonFields + ',capabilities(canAddChildren)';
 const logSheet = { sheetId: 1123, title: 'Operations' };
 const validId = id => typeof id === 'string' && /^[\w-]+$/.test(id);
+const hasParent = (file, id) => Array.isArray(file.parents) && file.parents.length === 1 && file.parents[0] === id;
 export function fail(code, reason) {
   throw Object.assign(new Error('Google 同步未完成'), { code, reason });
 }
@@ -62,7 +66,7 @@ function prepareSheet(header, wrapHeader) {
   ] };
 }
 
-export async function openGoogle({ identity, request, current, interactive = true }, { marker, header, wrapHeader = false, silentAppend = false }) {
+export async function openGoogle({ identity, request, current, interactive = true }, { marker, header, wrapHeader = false, silentAppend = false, folders = [] }) {
   function check() {
     if (!current()) fail('changed');
   }
@@ -119,17 +123,17 @@ export async function openGoogle({ identity, request, current, interactive = tru
     fail('authorization', 'A09');
   }
 
-  async function list() {
+  async function listMarked(tag, fields, condition = '') {
     const query = new URLSearchParams({
-      q: "trashed = false and appProperties has { key='pageLodge' and value='" + marker + "' }",
-      spaces: 'drive', corpora: 'user', fields: 'nextPageToken,incompleteSearch,files(' + fileFields + ')'
+      q: "trashed = false and appProperties has { key='pageLodge' and value='" + tag + "' }" + condition,
+      spaces: 'drive', corpora: 'user', fields: 'nextPageToken,incompleteSearch,files(' + fields + ')'
     });
     const files = new Map(), pages = new Set();
     while (true) {
       const page = await send(drive + '/files?' + query);
       if (!Array.isArray(page?.files) || page.incompleteSearch !== false) fail('unsafe');
       for (const file of page.files) {
-        if (!validFile(file, marker) || files.has(file.id)) fail('unsafe');
+        if (!validId(file?.id) || files.has(file.id)) fail('unsafe');
         files.set(file.id, file);
       }
       const next = page.nextPageToken;
@@ -140,29 +144,69 @@ export async function openGoogle({ identity, request, current, interactive = tru
     }
   }
 
+  async function list() {
+    const files = await listMarked(marker, fileFields);
+    if (files.some(file => !validFile(file, marker))) fail('unsafe');
+    return files;
+  }
+
+  // 先按专用标记查找所有位置，避免目录被移动后误判为不存在。
+  async function ensureFolder({ name, marker: tag }, parent) {
+    const valid = folder => validId(folder?.id) && folder.mimeType === folderType &&
+      folder.appProperties?.pageLodge === tag && folder.name === name &&
+      folder.ownedByMe === true && folder.shared === false && folder.trashed === false &&
+      folder.capabilities?.canAddChildren === true && (!parent || hasParent(folder, parent));
+    const found = await listMarked(tag, folderFields);
+    if (found.length > 1) fail('folder');
+    const folder = found[0] ?? await post(drive + '/files?fields=' + folderFields, {
+      name, mimeType: folderType, appProperties: { pageLodge: tag }, ...(parent && { parents: [parent] })
+    });
+    if (!valid(folder)) fail('folder');
+    // Drive 返回实际的父目录标识，只有查询时能用 root 别名核对位置。新建后还要排除并发重复。
+    if (!parent || !found.length) {
+      const verified = await listMarked(tag, folderFields, parent ? '' : " and 'root' in parents");
+      if (verified.length !== 1 || verified[0].id !== folder.id || !valid(verified[0])) fail('folder');
+    }
+    return folder.id;
+  }
+
   async function verifyFile(file) {
     if (!validFile(file, marker)) fail('unsafe');
     const result = await send(drive + '/files/' + file.id + '?fields=' + fileFields);
     if (!validFile(result, marker) || result.id !== file.id ||
         result.appProperties.attempt !== file.appProperties.attempt) fail('unsafe');
+    return result;
   }
 
-  async function create(attempt) {
+  async function create(attempt, beforeCreate) {
     if (!interactive || !validId(attempt)) fail('unsafe');
+    let parent;
+    try {
+      for (const folder of folders) parent = await ensureFolder(folder, parent);
+    } catch (error) {
+      if (error.code === 'unsafe') fail('folder');
+      throw error;
+    }
+    // 准备目录期间如果别处已建表，请用户重新核对，不按过期的空库预览继续。
+    if (parent && (await list()).length) fail('changed');
+    await beforeCreate?.(parent);
     const file = await post(drive + '/files?fields=' + fileFields, {
       name: 'PageLodge - Chrome Extension Bookmarks',
       description: 'Bookmark sync data for the PageLodge Chrome extension. Manage bookmarks in PageLodge.',
+      ...(parent && { parents: [parent] }),
       mimeType, appProperties: { pageLodge: marker, version: '1', attempt }
     });
     if (!validFile(file, marker) || file.appProperties.attempt !== attempt) fail('unsafe');
+    if (parent && !hasParent(file, parent)) fail('folder');
     return file;
   }
 
   const inspect = id => send(sheets + id + '?fields=spreadsheetId,sheets(properties(sheetId,title),protectedRanges(range,warningOnly,unprotectedRanges))');
 
-  async function initialize(file) {
+  async function initialize(file, parent) {
     if (!interactive) fail('unsafe');
-    await verifyFile(file);
+    const verified = await verifyFile(file);
+    if (parent && !hasParent(verified, parent)) fail('folder');
     const info = await inspect(file.id);
     if (hasLog(info, file.id)) return;
     if (info.sheets.length !== 1 || info.sheets.some(s =>

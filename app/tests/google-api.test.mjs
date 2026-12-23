@@ -27,6 +27,64 @@ async function start(service = fakeGoogle()) {
   return { service, api, file, empty, data, remote: service.files.find(f => f.id === file.id) };
 }
 
+test('G02 新表放在根目录的 PageLodge/Bookmarks 中，不接管用户同名目录', async () => {
+  const service = fakeGoogle();
+  const personal = { name: 'PageLodge', id: 'personal', parents: ['root'], shared: true };
+  service.folders.push(personal);
+  const { api, file } = await start(service);
+  const [, root, books] = service.folders;
+  assert.deepEqual(service.folders.map(folder => folder.name), ['PageLodge', 'PageLodge', 'Bookmarks']);
+  assert.equal(root.appProperties.pageLodge, 'pagelodge-root-v2');
+  assert.equal(books.appProperties.pageLodge, 'pagelodge-bookmarks-v2');
+  assert.deepEqual(root.parents, ['root']);
+  assert.deepEqual(books.parents, [root.id]);
+  assert.deepEqual(file.parents, [books.id]);
+  assert.equal(file.name, 'PageLodge - Chrome Extension Bookmarks');
+  assert.deepEqual(await api.list(), [file]);
+  assert.deepEqual(writes(service).slice(0, 3).map(call => call.body.name), ['PageLodge', 'Bookmarks', file.name]);
+  assert.equal(service.calls.some(call => call.url.includes('personal')), false);
+});
+
+test('G02 已有 software 及旧版中文目录时，保留原目录并在根目录新建英文目录', async () => {
+  const folder = {
+    mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, shared: false, trashed: false,
+    capabilities: { canAddChildren: true }
+  };
+  const old = [
+    { ...folder, id: 'personal', name: 'software', parents: ['root'] },
+    { ...folder, id: 'old-root', name: '页栈', parents: ['root'], appProperties: { pageLodge: 'pagelodge-root-v1' } },
+    { ...folder, id: 'old-books', name: '书签', parents: ['old-root'], appProperties: { pageLodge: 'pagelodge-bookmarks-v1' } }
+  ];
+  const { service, file } = await start(fakeGoogle({ folders: structuredClone(old) }));
+  assert.deepEqual(service.folders.slice(0, old.length), old);
+  const created = service.folders.slice(old.length);
+  assert.deepEqual(created.map(f => f.name), ['PageLodge', 'Bookmarks']);
+  const [home, books] = created;
+  assert.deepEqual(home.parents, ['root']);
+  assert.deepEqual(books.parents, [home.id]);
+  assert.deepEqual(file.parents, [books.id]);
+});
+
+test('G02 目录共享、归属异常、不可写、父目录不符或标记重复时不创建同步表', async () => {
+  const { service } = await start();
+  for (const damage of [
+    folders => { folders[0].shared = true; },
+    folders => { folders[0].parents = ['moved']; },
+    folders => { folders[1].ownedByMe = false; },
+    folders => { folders[1].capabilities.canAddChildren = false; },
+    folders => { folders[1].mimeType = 'application/vnd.google-apps.shortcut'; },
+    folders => { folders[1].parents = ['wrong']; },
+    folders => { folders.push({ ...folders[0], id: 'extra' }); }
+  ]) {
+    const folders = structuredClone(service.folders);
+    damage(folders);
+    const remote = fakeGoogle({ folders });
+    const api = await connect(remote);
+    await assert.rejects(api.create('retry'), { code: 'folder' });
+    assert.deepEqual(writes(remote), []);
+  }
+});
+
 test('G03 新建正式表的 A1:D1 使用固定英文表头', async () => {
   const { remote, service } = await start();
   assert.deepEqual(remote.rows, [englishHeader]);
@@ -99,6 +157,7 @@ test('G01–04 新旧应用标记互不识别，伪造文件信息也不能读�
   const service = fakeGoogle();
   const old = await legacy({ ...service, current });
   const oldFile = await old.create('old');
+  assert.deepEqual(service.folders, []);
   await old.initialize(oldFile);
   const oldTable = structuredClone(service.files[0]);
   const { api, file, empty, data } = await start(service);
@@ -273,7 +332,9 @@ test('G02 仅建表收到明确拒绝允许撤销意图，服务端故障或结�
   for (const status of [400, 403, 404, 413, 429, 500, 503]) {
     const service = fakeGoogle();
     const api = await connect(service, { request(url, options) {
-      if (options.method === 'POST') return new Response(null, { status });
+      if (options.method === 'POST' && JSON.parse(options.body).mimeType === 'application/vnd.google-apps.spreadsheet') {
+        return new Response(null, { status });
+      }
       return service.request(url, options);
     } });
     await assert.rejects(api.create('test'), {

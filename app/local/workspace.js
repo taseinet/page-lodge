@@ -477,6 +477,7 @@ function syncError(error) {
     conflict: '两边的修改有冲突，已暂停同步。本机和云端的数据均已保留。',
     missingBase: '旧版未保留这个分类上次同步的内容，无法自动比较。已保留两边的书签，请先取消勾选该分类。',
     multiple: '找到多个页栈同步表，已停止写入。请核对 Google 云端硬盘中的文件。',
+    folder: '无法确认 Google 云端硬盘中的「PageLodge/Bookmarks」文件夹。请检查目录是否重复、已共享或不可写。',
     pending: '上次建表的结果尚未确认。请稍后重试，页栈不会重复建表。',
     changed: '书签或表格已变动，请重新连接并核对。'
   };
@@ -707,7 +708,7 @@ async function connectGoogle(source) {
   if (!dialog.open || !waiting.isConnected) return;
   const form = modal(title, `
     <div class="sync-connection"><strong>${esc(t(copy.account, table?.account ?? service.testAccount))}</strong>
-      <p class="muted">${t(copy.notice)}</p>
+      <p class="muted">${t(table?.exists === false ? '确认后，页栈会在你的 Google 云端硬盘「PageLodge/Bookmarks」文件夹中创建同步表，保存所选书签。' : copy.notice)}</p>
       ${offline ? '' : `<p class="muted">${t('重启浏览器或授权到期后，需要重新授权才能继续同步。')}</p>`}
     </div>${syncFields()}
     <p class="notice" role="status" id="sync-summary"></p>`, data => {

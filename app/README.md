@@ -50,6 +50,12 @@
 
 详见[技术验证记录](../_docs/20261222-公共__本地开发与技术验证记录.md)。
 
+### 三款浏览器的网页授权试验
+
+从仓库根目录运行 `node app/tests/web-auth-probe.mjs`，默认在 Windows 上依次验证 Chrome、Edge 和 ego-lite。也可以在命令后指定 `chrome`、`msedge` 或 `ego-lite`。需要本机安装对应的浏览器，ego-lite 默认使用 `C:/Program Files/Citro Labs/ego lite/Application/ego.exe`。
+
+[试验脚本](./tests/web-auth-probe.mjs)使用临时扩展、独立配置和本机模拟授权站点，验证短期凭据到期、完整重启及登录失效后的静默回调。不会加载日常配置或连接 Google，不随常规测试运行，也不进入交付包。真实 Google 授权的限制见[验证结果](../_docs/20261222-公共__本地开发与技术验证记录.md#三款浏览器统一网页授权与自动续期验证)。
+
 ## 独立表格联调包
 
 旧联调包仅保留作接口回归试验，不再供安装。历史命令 `npm --prefix app/tests run build:google` 的输出改为 `app/tests/build/legacy/`，不得替换统一插件。自动测试采用虚构数据和临时配置。旧版实测与新版验收情况见[技术验证记录](../_docs/20261222-公共__本地开发与技术验证记录.md)。

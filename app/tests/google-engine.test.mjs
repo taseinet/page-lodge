@@ -206,6 +206,40 @@ test('同字段冲突保留双方，暂停自动重试，原表异常也不当�
   assert.equal(google.files[0].rows.length, 1);
 });
 
+test('后台收到 401 后重启仍保留本机编辑，主动重新授权后才向原表追加一次', async () => {
+  const google = fakeGoogle(), a = device(google, sample());
+  await a.connect();
+  const original = a.read().google.fileId;
+  const grant = google.identity.getAuthToken, modes = [];
+  let removed = 0;
+  google.identity.getAuthToken = options => {
+    modes.push(options.interactive);
+    return grant(options);
+  };
+  google.identity.removeCachedAuthToken = async () => { removed++; };
+  google.calls.length = 0;
+  a.edit(data => { book(data).title = '等待恢复'; });
+  a.request = async () => new Response(null, { status: 401 });
+  await a.engine.run(false, true);
+  assert.equal(removed, 1);
+  assert.equal(a.read().google.issue, 'authorization');
+  a.request = google.request;
+  a.restart();
+  // 跳过时间间隔，确认暂停来自授权状态。
+  await a.engine.run(false, true);
+  assert.deepEqual(modes, [false]);
+  assert.equal(a.read().google.pending, true);
+  assert.equal(book(a.read()).title, '等待恢复');
+  assert.equal(google.calls.length, 0);
+  await a.engine.reauthorize();
+  assert.deepEqual(modes, [false, true, false]);
+  assert.equal(a.read().google.fileId, original);
+  assert.equal(a.read().google.pending, false);
+  assert.equal(google.files.length, 1);
+  assert.equal(appends(google).length, 1);
+  assert.ok(appends(google)[0].url.includes('/' + original + '/'));
+});
+
 test('后台核对到其他账号立即暂停，不向该账号找表或写入，未同步编辑仍在', async () => {
   const google = fakeGoogle(), a = device(google, sample());
   await a.connect();

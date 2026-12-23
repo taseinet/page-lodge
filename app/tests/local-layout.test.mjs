@@ -79,7 +79,7 @@ test('Q07 本地版三语、外观和长文本，切换后重开仍保留偏好�
     await page.locator(`html[lang="${lang}"]`).waitFor();
     assert.equal(await page.locator('#book-title').textContent(), heading);
     assert.equal(await page.locator('.book-tools [data-do="book"]').getAttribute('aria-label'), add);
-    assert.equal(await page.locator('.appearance label:last-child span').textContent(), appearance);
+    assert.equal(await page.locator('[name="theme"][value="system"] + span').textContent(), appearance);
     for (const mode of ['light', 'dark']) {
       await theme(mode).check();
       await page.emulateMedia({ colorScheme: mode === 'light' ? 'dark' : 'light' });

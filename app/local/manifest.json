@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "version": "26.12.23.9",
+  "version": "26.12.23.10",
   "name": "__MSG_name__",
   "description": "__MSG_description__",
   "default_locale": "zh_CN",

@@ -213,6 +213,37 @@ function renderTools() {
     '<span class="rule"></span>' + button('settings', 'settings', t('设置'));
 }
 
+// 重开时让书签先显示。手动切换立即响应，异步加载完成后沿用最新选择。
+let landscapeMode, showMotion;
+async function loadMotion() {
+  if (landscapeMode === 'still' || showMotion) return;
+  if (document.hidden) {
+    document.addEventListener('visibilitychange', loadMotion, { once: true });
+    return;
+  }
+  try {
+    ({ showMotion } = await import('./lake-motion.js'));
+    showMotion(landscapeMode);
+  } catch { /* 动效资源不可用时保留静态原画。 */ }
+}
+
+function renderLandscape() {
+  const mode = db.landscape ? i18n.motion : 'still';
+  $('.scenery').hidden = !db.landscape;
+  if (mode === landscapeMode) return;
+  const first = landscapeMode === undefined;
+  landscapeMode = mode;
+  if (showMotion) showMotion(mode);
+  else if (first && mode !== 'still') setTimeout(() => requestIdleCallback(loadMotion), 1800);
+  else if (mode !== 'still') loadMotion();
+}
+
+i18n.onMotionChange(mode => {
+  if (db) renderLandscape();
+  const choice = dialog.querySelector(`[name=motion][value="${mode}"]`);
+  if (choice) choice.checked = true;
+});
+
 function render() {
   if (!db) return;
   if (filter && !group(db, filter)) filter = '';
@@ -222,7 +253,7 @@ function render() {
   $('#book-title').textContent = t('我的书签');
   renderTools();
   document.body.classList.toggle('compact', db.compact);
-  $('.scenery').hidden = !db.landscape;
+  renderLandscape();
   query.placeholder = t('搜索书签、网址和分类');
   query.setAttribute('aria-label', query.placeholder);
   area.innerHTML = (welcome && !db[binding] ? welcomePanel() : '') + bookList();
@@ -367,13 +398,16 @@ function settings(){
   const toggle=(name,label,checked)=>`<label class="setting">${label}<input type="checkbox" name="${name}" ${checked?'checked':''}></label>`;
   const languages=Object.entries(i18n.languageNames).map(([value,label])=>
     `<option lang="${value}" value="${value}" ${i18n.locale===value?'selected':''}>${label}</option>`).join('');
-  const modes=[['light',t('浅色')],['dark',t('深色')],['system',t('跟随系统')]];
-  const appearance=modes.map(([value,label])=>
-    `<label><input type="radio" name="theme" value="${value}" ${i18n.theme===value?'checked':''}><span>${label}</span></label>`).join('');
+  const choices=(name,modes)=>modes.map(([value,label])=>
+    `<label><input type="radio" name="${name}" value="${value}" ${i18n[name]===value?'checked':''}><span>${t(label)}</span></label>`).join('');
+  const appearance=choices('theme',[['light','浅色'],['dark','深色'],['system','跟随系统']]);
+  const motion=choices('motion',[['still','静态原画'],['lake','飞燕与水纹'],['row','加上摇橹']]);
   const form=modal(t('设置'),
     `<label class="setting language">${t('界面语言')}<select name="language">${languages}</select></label>
      <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
-    toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
+    toggle('landscape',t('显示江南水乡插画'),db.landscape)+
+    `<fieldset class="appearance motion" aria-label="${t('插画动效')}" ${db.landscape?'':'hidden'}><div>${motion}</div></fieldset>`+
+    toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
     settingRow('trash','trash',t('回收站')));
   form.onchange = async ({ target }) => {
@@ -381,9 +415,11 @@ function settings(){
       const { name, checked } = target;
       const ok = await save(next => { next[name] = checked; }, '', { latest: true, keepOpen: true });
       if (!ok) target.checked = !checked;
+      else if (name === 'landscape') form.querySelector('.motion').hidden = !checked;
       return;
     }
     const saved=i18n.setPreference(target.name,target.value);
+    if(target.name==='motion')renderLandscape();
     if(target.name==='language'){
       render();
       settings();

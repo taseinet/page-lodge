@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 194" preserveAspectRatio="xMaxYMid slice">
   <title>江南春晓，燕过石桥</title>
+  <!-- 动效层接管飞燕或同时接管船只，其他部分沿用同一幅原画。 -->
+  <style>
+    #swallows:target, #moored:target, svg:has(#moored:target) #swallows { display:none }
+  </style>
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="#cbe6e4"/><stop offset=".57" stop-color="#f3f3df"/><stop offset="1" stop-color="#f5f0d8"/>
@@ -117,11 +121,13 @@
     <use href="#home" transform="translate(1028 121) scale(.4)"/>
     <use href="#home" transform="translate(1050 121) scale(.49)"/>
   </g>
-  <use href="#swallow" transform="translate(842 47) rotate(6) scale(.6)"/>
-  <use href="#swallow" transform="translate(865 29) rotate(7) scale(.88)"/>
-  <use href="#swallow" transform="translate(895 35) rotate(-8) scale(.5)"/>
-  <use href="#swallow" transform="translate(778 69) rotate(4) scale(.43)"/>
-  <use href="#swallow" transform="translate(792 62) rotate(-9) scale(.38)"/>
+  <g id="swallows">
+    <use href="#swallow" transform="translate(842 47) rotate(6) scale(.6)"/>
+    <use href="#swallow" transform="translate(865 29) rotate(7) scale(.88)"/>
+    <use href="#swallow" transform="translate(895 35) rotate(-8) scale(.5)"/>
+    <use href="#swallow" transform="translate(778 69) rotate(4) scale(.43)"/>
+    <use href="#swallow" transform="translate(792 62) rotate(-9) scale(.38)"/>
+  </g>
   <!-- 水面 -->
   <path fill="url(#lake)" d="M0 126H1440V195H0z"/>
   <path fill="#fff5ce" opacity=".57" d="M846 127q83-3 149 0l-43 4 32 3-34 3 24 4-48 2 38 4-31 6-26-5 13-3-27-4 19-6-37-4Z"/>
@@ -219,16 +225,20 @@
     <path stroke="#6ea198" opacity=".48" d="M829 164h55m37-12h53m-25 14h86m-45-6h26m-61 23h48m109-35h65m-19 11h86m55-2h42m-139 10h29m-207 12h104m70 7h88"/>
   </g>
   <!-- 乌篷船和水痕 -->
-  <g transform="translate(828 157)">
-    <path stroke="#f6f7da" fill="none" d="M-31 6h77m-59 3h88m-28-6h24m-68 10h32"/>
-    <path fill="#69988e" opacity=".51" d="M0 4h58L39 6l11 2H2l23 3 11 1-9 1 4 3H16l6-6-13-1 4-3Z"/>
-    <path fill="#39575a" d="M-4-3Q21 3 62-4l-8 5-13 2H9Q2 2-4-3Z"/>
-    <path fill="#557674" d="M8-1q3-16 12-13l18 1q5 2 6 11Z"/>
-    <path fill="#294d50" d="M8-1q3-14 9-13 6 4 6 13Z"/>
-    <path stroke="#b3bda0" stroke-width=".8" fill="none" d="M17-14q6 3 6 13m5-13q6 3 6 13M-3-3q20 7 62 0"/>
-    <path stroke="#455f55" stroke-width="1.2" d="M46-12 73 5"/>
-    <path fill="#3a5a57" d="M46-2q1-12 5-12l2 2 2 9Zm6-12-2-4q4-3 4 1l-1 3Z"/>
-    <path fill="#ad956e" d="m47-17 5-4 6 4Z"/>
+  <g id="moored" transform="translate(828 157)">
+    <g id="hull">
+      <path stroke="#f6f7da" fill="none" d="M-31 6h77m-59 3h88m-28-6h24m-68 10h32"/>
+      <path fill="#69988e" opacity=".51" d="M0 4h58L39 6l11 2H2l23 3 11 1-9 1 4 3H16l6-6-13-1 4-3Z"/>
+      <path fill="#39575a" d="M-4-3Q21 3 62-4l-8 5-13 2H9Q2 2-4-3Z"/>
+      <path fill="#557674" d="M8-1q3-16 12-13l18 1q5 2 6 11Z"/>
+      <path fill="#294d50" d="M8-1q3-14 9-13 6 4 6 13Z"/>
+      <path stroke="#b3bda0" stroke-width=".8" fill="none" d="M17-14q6 3 6 13m5-13q6 3 6 13M-3-3q20 7 62 0"/>
+    </g>
+    <path id="oar" stroke="#455f55" stroke-width="1.2" d="M46-12 73 5"/>
+    <g id="boatman">
+      <path fill="#3a5a57" d="M46-2q1-12 5-12l2 2 2 9Zm6-12-2-4q4-3 4 1l-1 3Z"/>
+      <path fill="#ad956e" d="m47-17 5-4 6 4Z"/>
+    </g>
   </g>
   <!-- 临水枝叶 -->
   <g>

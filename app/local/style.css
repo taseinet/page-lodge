@@ -170,7 +170,9 @@ dialog .notice{background:#f3f8f6;padding:12px;border-radius:var(--radius-contro
 .appearance legend{padding:0;margin-bottom:8px}
 .appearance>div{display:flex;gap:3px;background:var(--wash);padding:4px;border-radius:10px;border:1px solid var(--line)}
 .appearance label{position:relative;flex:1;display:flex;min-width:0;cursor:pointer}
-.appearance label:last-child:lang(ja){flex:1.7}
+.appearance:not(.motion) label:last-child:lang(ja){flex:1.7}
+.motion label:nth-child(2){flex:1.3}
+.motion[hidden]+.setting{border-top:1px solid var(--line)}
 .appearance input{position:absolute;opacity:0;inset:0;cursor:pointer;margin:0;width:100%;height:100%}
 .appearance span{display:grid;place-items:center;flex:1;padding:7px 4px;border-radius:7px;text-align:center;color:var(--muted);font-size:13px}
 .appearance input:checked+span{background:var(--paper);box-shadow:0 1px 5px #0c252420;color:var(--main);font-weight:600}
@@ -301,11 +303,16 @@ dialog select{max-width:100%;text-overflow:ellipsis}
 }
 @media(max-width:380px){
   .tiles{grid-template-columns:1fr}
-  .appearance:lang(ja)>div{display:grid;grid-template-columns:1fr 1fr}
-  .appearance:lang(ja) label:last-child{grid-column:1/-1}
+  .appearance:lang(ja):not(.motion)>div{display:grid;grid-template-columns:1fr 1fr}
+  .appearance:lang(ja):not(.motion) label:last-child{grid-column:1/-1}
+  .motion:not(:lang(zh-CN))>div{flex-direction:column}
   .tools .rule{display:none}
 }
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+/* 插画默认静止，只有在设置中主动选择后才会创建动效层。 */
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{transition:none!important}
+  :not(.breeze *),:not(.breeze *):before,:not(.breeze *):after{animation:none!important}
+}
 
 /* 深色沿用低饱和的青灰底色。按网站标志混色的方式与浅色共用。 */
 :root[data-theme="dark"]{

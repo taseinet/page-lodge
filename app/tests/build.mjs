@@ -18,7 +18,7 @@ const idb = join(here, 'node_modules/idb');
 // 浏览器预览与本地扩展共用同一份页面资源清单。
 export const assets = new Map([
   ...['index.html', 'style.css', 'i18n.js', 'workspace.js', 'bookmarks.js', 'storage.js', 'favicons.js',
-    'sync-library.js', 'first-merge.mjs']
+    'sync-library.js', 'first-merge.mjs', 'lake-motion.js', 'lake-motion.css']
     .map(name => [name, join(source, name)]),
   ['sync-service.js', join(source, 'sync-preview.js')],
   ...['lake.svg', 'brand/a.svg', 'sites.js', 'bookmark-view.js', 'import.js'].map(name => [name, join(prototype, name)]),

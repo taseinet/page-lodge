@@ -11,10 +11,11 @@
     }catch{}
     return initial;
   };
-  const languages=Object.keys(languageNames),themes=['light','dark','system'];
+  const languages=Object.keys(languageNames),themes=['light','dark','system'],motions=['still','lake','row'];
   const prefix='pagelodge.local.';
   let locale=read(prefix+'language',languages,'zh-CN');
   let theme=read(prefix+'theme',themes,'light');
+  let motion=read(prefix+'motion',motions,'still');
   const media=matchMedia('(prefers-color-scheme: dark)');
   const root=document.documentElement;
   function apply(){
@@ -24,6 +25,7 @@
   function setPreference(name,value){
     if(name==='language'&&languages.includes(value))locale=value;
     else if(name==='theme'&&themes.includes(value))theme=value;
+    else if(name==='motion'&&motions.includes(value))motion=value;
     else return false;
     apply();
     try{localStorage.setItem(prefix+name,value);return true}catch{return false}
@@ -36,6 +38,14 @@
   }
   window.PageLodgeI18n={
     get locale(){return locale},get theme(){return theme},languageNames,register,setPreference,
+    get motion(){return motion},
+    onMotionChange(update){
+      window.addEventListener('storage',event=>{
+        if(event.key!==null&&event.key!==prefix+'motion')return;
+        motion=read(prefix+'motion',motions,'still');
+        update(motion);
+      });
+    },
     t:(key,...values)=>translate(locale,key,...values),translate
   };
   // 每组译文依次为日文和英文。
@@ -192,6 +202,10 @@
     "{0} 条书签将按原顺序追加到末尾。": ["残りの{0}件は元の順序で末尾に追加します。","Appended in the original order: {0}."],
     "已导入 {0} 条书签": ["ブックマークを{0}件取り込みました","Bookmarks imported: {0}"],
     "显示江南水乡插画": ["江南の水郷の風景を表示","Show the waterside landscape"],
+    "插画动效": ["風景のアニメーション","Landscape animation"],
+    "静态原画": ["静止画","Still"],
+    "飞燕与水纹": ["ツバメと波紋","Birds & ripples"],
+    "加上摇橹": ["舟も動かす","Add rowing"],
     "紧凑书签": ["ブックマークをコンパクトに表示","Compact bookmarks"],
     "同步": ["同期","Sync"],
     "导入 Chrome 书签": ["Chrome ブックマークを取り込む","Import Chrome bookmarks"],

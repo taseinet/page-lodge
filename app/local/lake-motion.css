@@ -1,0 +1,101 @@
+/* 按原画 1440 × 194 的坐标对齐。只有动效准备好后才隐藏对应的静态图形。 */
+.scenery[data-motion=lake]{background-image:url(lake.svg#swallows)}
+.scenery[data-motion=row]{background-image:url(lake.svg#moored)}
+.breeze{position:absolute;right:0;top:0;height:100%;aspect-ratio:1440/194;pointer-events:none}
+@media(max-width:1020px){.breeze{left:80%;right:auto;transform:translateX(-80%)}}
+@media(max-width:680px){.breeze{left:83%;transform:translateX(-83%)}}
+.breeze.asleep *,.breeze.asleep *::before{animation-play-state:paused!important}
+
+/* 两批飞燕相隔半个周期，飞出和折返时隐入雾中。 */
+.flock{position:absolute;left:54%;top:11.85%;width:10%;height:28%;animation:crossing 44s linear .85s infinite both}
+.flock.far{animation-delay:-21.15s;top:15%}
+.flock i{position:absolute;width:22px;height:16px;transform-origin:0 6px;transform:rotate(var(--turn)) scale(var(--size));color:#345956;animation:bank 6s ease-in-out var(--beat) infinite alternate}
+.flock i:nth-child(even){animation-duration:4.2s;animation-delay:2s}
+.flock i:nth-child(3n){animation-duration:5.1s}
+@keyframes bank{from{translate:0 0}to{translate:3px -4px}}
+.flock i::before,.flock i::after{content:"";position:absolute;inset:0;background:currentColor}
+.flock i::before{clip-path:path("M0 6Q4 4 10 7C12 4 16 0 22 0Q15 3 13 8L11 9Q6 6.4 0 6Z");transform-origin:11px 8px;animation:wing 4.8s ease-in-out var(--beat) infinite}
+.flock i::after{clip-path:path("M9 8Q11 4 13 7L15 12 11.4 9.3 9.7 13.3 10 9Z")}
+.flock i:nth-child(1){left:60%;top:0;--turn:7deg;--size:.81;--beat:.88s}
+.flock i:nth-child(2){left:44%;top:33%;--turn:6deg;--size:.57;--beat:1.28s}
+.flock i:nth-child(3){left:81%;top:11%;--turn:-8deg;--size:.49;--beat:1.64s}
+.flock i:nth-child(4){left:0;top:73%;--turn:4deg;--size:.42;--beat:1.48s}
+.flock i:nth-child(5){left:10%;top:60%;--turn:-9deg;--size:.37;--beat:.96s}
+.far i:nth-child(1){left:51%;top:28%;--turn:-4deg;--size:.62;--beat:1.7s}
+.far i:nth-child(2){left:24%;top:51%;--turn:9deg;--size:.42;--beat:.9s}
+.far i:nth-child(3){left:67%;top:7%;--turn:4deg;--size:.5;--beat:1.36s}
+@keyframes crossing{
+  0%,100%{transform:translate(0,0);opacity:.8}
+  10%{transform:translate(100%,-15%);opacity:.9}
+  17%{transform:translate(170%,-8%);opacity:.8}
+  28%{transform:translate(280%,-23%);opacity:0}
+  29%,68%{transform:translate(-320%,18%);opacity:0}
+  80%{transform:translate(-200%,-7%);opacity:.47}
+  91%{transform:translate(-90%,9%);opacity:.68}
+}
+@keyframes wing{
+  0%,13%,26%,61%,76%,100%{transform:rotateX(0deg)}
+  6%,20%,68%{transform:rotateX(115deg)}
+  42%,90%{transform:rotateX(28deg)}
+}
+
+/* 湖面反光和桨边的水纹。 */
+.glints{position:absolute;left:59%;top:87%;width:41px;height:1px;border-radius:100%;background:#fffbe2;
+  box-shadow:63px -12px #fffce6,-47px 10px #ffffec,92px 6px #fffce5,-14px 3px #62988f,106px 4px #67998e;
+  animation:glimmer 6.8s ease-in-out -.7s infinite alternate}
+.glints.east{left:80%;top:89%;width:51px;box-shadow:71px -9px #fdfde0,-29px 8px #f9fae9,131px 3px #fffce5,68px -6px #507d77,109px 8px #578e88;
+  animation-duration:8.7s;animation-delay:-5s}
+.eddy{position:absolute;left:62.6%;top:83.7%;height:3%;width:3.2%;margin:-.2% 0 0 -1.6%;
+  border:1px solid #fffce4;border-top-color:transparent;border-radius:50%;animation:spread 5.8s ease-out infinite}
+@keyframes spread{
+  0%{opacity:0;transform:scale(.17,.25)}
+  17%{opacity:.8}
+  85%,100%{opacity:0;transform:scale(1.4,1.3) translateX(3px)}
+}
+@keyframes glimmer{
+  0%{transform:translate(-5px,1px) scaleX(.84);opacity:.15}
+  47%{transform:translate(2px,0) scaleX(.96);opacity:.78}
+  100%{transform:translate(7px,-1px) scaleX(1.05);opacity:.24}
+}
+
+/* 右桥墩内沿从 (1036,113) 弯到 (1071,145)。遮挡线固定，船和倒影从桥后经过。 */
+.passage,[data-motion=row] .breeze>.eddy{display:none}
+[data-motion=row] .passage{
+  display:block;position:absolute;inset:0;
+  clip-path:polygon(0 0,71.94% 0,71.94% 58.25%,72.87% 59.5%,73.66% 63.1%,74.19% 68.4%,74.375% 74.74%,74.375% 100%,0 100%)
+}
+/* 从 (828,157) 出发。六次摇橹后停在桥后，船、桨和水痕都不再循环。 */
+.skiff{
+  position:absolute;left:55%;top:68.5567%;width:8.3333%;height:24.7423%;transform-origin:30% 50%;
+  animation:ferry 28.8s linear both
+}
+.skiff svg{height:100%;width:100%}
+.skiff .eddy{top:60.4%;left:90%;width:33%;height:11%;margin:-2.5% 0 0 -16.5%;animation:dip 4.8s ease-out -1s 6 both}
+.skiff .oar{transform-origin:50px -9px;animation:stroke 4.8s ease-in-out 6}
+.skiff .owner{transform-origin:51px -2px;animation:lean 4.8s ease-in-out 6}
+/* 窄窗下让船从搜索框下方经过，不挪动标题、搜索框或原画。 */
+@media(max-width:940px){
+  .skiff{
+    --start:translate(clamp(0%,220% - 38vw,55%),42%) scale(.8);
+    --near:translate(93%,40%) scale(.7);
+    --turn-to-bridge:translate(132%,26%) scale(.61)
+  }
+  .breeze>.eddy{left:max(62.6%,83% - 25vw);top:93%}
+  .flock{left:max(54%,83% - 30vw)}
+}
+@keyframes ferry{
+  0%{transform:var(--start,translate(0,0) scale(1));opacity:.8}
+  34%{transform:var(--near,translate(83%,4%) scale(.77))}
+  53%{transform:var(--turn-to-bridge,translate(122%,0) scale(.64))}
+  70%{transform:translate(157%,-27%) scale(.55)}
+  81%{transform:translate(179%,-41%) scale(.48)}
+  100%{transform:translate(218%,-50%) scale(.4);opacity:.72;visibility:hidden}
+}
+@keyframes stroke{
+  0%,100%{transform:scaleX(.65) rotate(-1deg)}
+  48%{transform:scaleX(1.04) rotate(1deg)}
+  65%{transform:scaleX(1.05) rotate(-8deg)}
+  84%{transform:scaleX(.81) rotate(-12deg)}
+}
+@keyframes lean{0%,100%{transform:rotate(7deg)}52%{transform:rotate(-7deg)}78%{transform:rotate(-2deg)}}
+@keyframes dip{0%{opacity:0;transform:translateX(-8px) scale(.13,.22)}19%{opacity:.83}95%,100%{transform:translateX(7px) scale(1.45,1.2);opacity:0}}

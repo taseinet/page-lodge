@@ -177,6 +177,7 @@ const bookActions = ()=>`<div class="sub-actions">
 function bookList(){
   const groups=displayGroups();
   const showing=groups.filter(g=>!filter||g.id===filter).map(g=>({...g,items:entries(db,g).filter(entry=>{
+    if(!term)return true;
     const b=bookOf(entry);
     return match(b.title,b.url,g.name);
   })})).filter(g=>g.items.length||!term);
@@ -1004,4 +1005,7 @@ try {
   }
 } catch {
   unavailable();
+} finally {
+  // 让本机书签先绘制一帧，再恢复插画与渐变。插画的显隐仍由用户设置决定。
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('opening')));
 }

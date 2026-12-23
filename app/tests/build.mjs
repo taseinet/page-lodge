@@ -78,6 +78,7 @@ export async function build(destination = output, client) {
     Object.assign(manifest, {
       permissions: ['favicon', 'identity', 'alarms', 'storage'],
       host_permissions: ['https://www.googleapis.com/*', 'https://sheets.googleapis.com/*'],
+      action: { default_icon: manifest.icons, default_title: manifest.name },
       background: { service_worker: 'google-background.js', type: 'module' },
       content_security_policy: {
         extension_pages: "script-src 'self'; object-src 'none'; font-src 'none'; connect-src https://www.googleapis.com https://sheets.googleapis.com"

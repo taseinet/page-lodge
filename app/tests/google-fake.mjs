@@ -12,18 +12,22 @@ function initialize(file, requests) {
   const properties = requests[0]?.addSheet?.properties;
   const cells = requests[1]?.updateCells;
   const protection = requests[2]?.addProtectedRange?.protectedRange;
-  if (requests.length !== 3 || !properties || file.rows.length ||
+  const singleLine = file.appProperties.pageLodge === 'pagelodge-sync-v1';
+  if (requests.length !== (singleLine ? 5 : 3) || !properties || file.rows.length ||
       copy.some(s => s.properties.sheetId === properties.sheetId || s.properties.title === properties.title) ||
       cells?.start?.sheetId !== properties.sheetId || protection?.range?.sheetId !== properties.sheetId) {
     return failure(400);
   }
   const header = cells.rows[0].values.map(cell => cell.userEnteredValue.stringValue);
+  if (singleLine && (requests[3].repeatCell?.range?.sheetId !== properties.sheetId ||
+      requests[4].updateDimensionProperties?.range?.sheetId !== properties.sheetId)) return failure(400);
   const protectedRange = { protectedRangeId: 1, ...protection };
   copy.splice(properties.index ?? copy.length, 0, { properties, protectedRanges: [protectedRange] });
   file.sheets = copy;
   file.rows.push(header);
   return Response.json({
-    spreadsheetId: file.id, replies: [{ addSheet: { properties } }, {}, { addProtectedRange: { protectedRange } }]
+    spreadsheetId: file.id, replies: [{ addSheet: { properties } }, {}, { addProtectedRange: { protectedRange } },
+      ...requests.slice(3).map(() => ({}))]
   });
 }
 

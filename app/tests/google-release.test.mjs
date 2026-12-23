@@ -8,7 +8,7 @@ import { extensionId } from './google-config.mjs';
 import { openExtension } from './chrome.cjs';
 
 const client = '000000000000-offline-test.apps.googleusercontent.com';
-test('统一交付包的权限、资源和真实后台启动，未点击连接不请求授权', async t => {
+test('统一交付包的权限、资源和真实后台启动，工具栏打开书签页且不请求授权', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-package-'));
   await build(tmp.path, client);
   const paths = await readdir(tmp.path, { recursive: true });
@@ -28,6 +28,7 @@ test('统一交付包的权限、资源和真实后台启动，未点击连接�
   assert.equal(manifest.oauth2, undefined);
   assert.equal(await readFile(join(tmp.path, 'google-client.js'), 'utf8'), 'export const clientId = "' + client + '";\n');
   assert.equal(manifest.chrome_url_overrides.newtab, 'index.html');
+  assert.deepEqual(manifest.action, { default_icon: manifest.icons, default_title: manifest.name });
   assert.equal(manifest.background.service_worker, 'google-background.js');
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 5000 });
   assert.equal(await worker.evaluate(async () => (await chrome.alarms.getAll()).length), 0);
@@ -35,6 +36,25 @@ test('统一交付包的权限、资源和真实后台启动，未点击连接�
   await page.reload();
   await page.locator('[data-do=syncOptions]').waitFor();
   assert.equal(await page.locator('#sync-welcome').count(), 0);
+
+  // 从浏览器管理页触发实际的工具栏操作，确认保留原标签并打开同一份书签。
+  await page.goto('chrome://extensions/');
+  const before = context.pages().length;
+  const browser = await context.browser().newBrowserCDPSession();
+  const { targetInfos } = await browser.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+  const target = targetInfos.find(item => item.url === page.url());
+  assert.ok(target, '未找到扩展管理标签页');
+  assert.ok(await worker.evaluate(() => chrome.action.isEnabled()));
+  const [bookmarks] = await Promise.all([
+    context.waitForEvent('page', { timeout: 5000 }),
+    browser.send('Extensions.triggerAction', { id: extensionId, targetId: target.targetId })
+  ]);
+  await bookmarks.locator('.book-tools').waitFor({ timeout: 5000 });
+  assert.equal(bookmarks.url(), 'chrome-extension://' + extensionId + '/index.html');
+  assert.equal(await bookmarks.evaluate(async () => (await chrome.tabs.getCurrent()).active), true);
+  assert.equal(context.pages().length, before + 1);
+  assert.equal(page.url(), 'chrome://extensions/');
+  assert.equal(await worker.evaluate(async () => (await chrome.alarms.getAll()).length), 0);
 });
 
 async function buildMock(path) {

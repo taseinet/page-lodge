@@ -42,6 +42,9 @@ function sync(manual = false, retry = false) {
   });
 }
 
+// 工具栏直接打开本窗口的书签页，保留当前网页。
+chrome.action.onClicked.addListener(tab => chrome.tabs.create({ windowId: tab.windowId, url: page, active: true }));
+
 // 浏览器重启或扩展更新会清空会话，立即核对，避免沿用之前的「已同步」状态。
 chrome.runtime.onStartup.addListener(() => sync(false, true).catch(() => {}));
 chrome.runtime.onInstalled.addListener(() => sync(false, true).catch(() => {}));

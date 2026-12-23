@@ -85,14 +85,28 @@ test('G02 目录共享、归属异常、不可写、父目录不符或标记重�
   }
 });
 
-test('G03 新建正式表的 A1:D1 使用固定英文表头', async () => {
-  const { remote, service } = await start();
+test('G03 新建正式表的 A:D 连同英文表头单行截断，固定行高，追加不改写原文', async () => {
+  const { remote, service, api, file, empty, data } = await start();
   assert.deepEqual(remote.rows, [englishHeader]);
   const init = writes(service).find(call => call.url.endsWith(':batchUpdate'));
-  const { updateCells } = init.body.requests[1];
-  assert.equal(updateCells.fields, 'userEnteredValue,userEnteredFormat.wrapStrategy');
+  const [, { updateCells }, , clip, height] = init.body.requests;
+  assert.equal(updateCells.fields, 'userEnteredValue');
   assert.equal(updateCells.rows.length, 1);
-  assert.equal(updateCells.rows[0].values[1].userEnteredFormat.wrapStrategy, 'WRAP');
+  assert.deepEqual(clip, { repeatCell: {
+    range: { sheetId: 1123, startColumnIndex: 0, endColumnIndex: 4 },
+    cell: { userEnteredFormat: { wrapStrategy: 'CLIP' } },
+    fields: 'userEnteredFormat.wrapStrategy'
+  } });
+  assert.deepEqual(height, { updateDimensionProperties: {
+    range: { sheetId: 1123, dimension: 'ROWS', startIndex: 0 },
+    properties: { pixelSize: 21 }, fields: 'pixelSize'
+  } });
+  Object.values(data.books)[0].title = '第一行\r\n第二行' + '长标题'.repeat(50);
+  service.calls.length = 0;
+  await api.append(file, '', 'first', empty, data);
+  assert.deepEqual((await api.read(file)).shared, data);
+  assert.ok(remote.rows.every(row => row.every(value => !/[\r\n]/.test(value))));
+  assert.equal(writes(service).length, 1);
 });
 
 test('G03、G06 正式表沿用完整中文表头可读写，换成英文后继续读取原文件和全部批次', async () => {

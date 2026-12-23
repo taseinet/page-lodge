@@ -47,26 +47,39 @@ function hasLog(info, fileId) {
   return tab?.properties?.sheetId === logSheet.sheetId && warning;
 }
 
-function prepareSheet(header, wrapHeader) {
+function prepareSheet(header, singleLine) {
   // 一次批量请求只新增工作表，不改写默认页。重复添加同一标识会失败。
-  return { requests: [
+  const requests = [
     { addSheet: { properties: { ...logSheet, index: 0 } } },
     { updateCells: {
       start: { sheetId: logSheet.sheetId, rowIndex: 0, columnIndex: 0 },
-      rows: [{ values: header.map(stringValue => ({
-        userEnteredValue: { stringValue },
-        ...(wrapHeader && { userEnteredFormat: { wrapStrategy: 'WRAP' } })
-      })) }],
-      fields: wrapHeader ? 'userEnteredValue,userEnteredFormat.wrapStrategy' : 'userEnteredValue'
+      rows: [{ values: header.map(stringValue => ({ userEnteredValue: { stringValue } })) }],
+      fields: 'userEnteredValue'
     } },
     { addProtectedRange: { protectedRange: {
       range: { sheetId: logSheet.sheetId }, warningOnly: true,
       description: '请在页栈中修改书签。／編集は PageLodge で行ってください。／Edit bookmarks in PageLodge.'
     } } }
-  ] };
+  ];
+  if (singleLine) {
+    // 从表头到预留行统一截断显示。固定行高也能限制显式换行，不改动记录原文。
+    const { sheetId } = logSheet;
+    requests.push(
+      { repeatCell: {
+        range: { sheetId, startColumnIndex: 0, endColumnIndex: header.length },
+        cell: { userEnteredFormat: { wrapStrategy: 'CLIP' } },
+        fields: 'userEnteredFormat.wrapStrategy'
+      } },
+      { updateDimensionProperties: {
+        range: { sheetId, dimension: 'ROWS', startIndex: 0 },
+        properties: { pixelSize: 21 }, fields: 'pixelSize'
+      } }
+    );
+  }
+  return { requests };
 }
 
-export async function openGoogle({ identity, request, current, interactive = true }, { marker, header, wrapHeader = false, silentAppend = false, folders = [] }) {
+export async function openGoogle({ identity, request, current, interactive = true }, { marker, header, singleLine = false, silentAppend = false, folders = [] }) {
   function check() {
     if (!current()) fail('changed');
   }
@@ -211,8 +224,9 @@ export async function openGoogle({ identity, request, current, interactive = tru
     if (hasLog(info, file.id)) return;
     if (info.sheets.length !== 1 || info.sheets.some(s =>
       s.properties?.sheetId === logSheet.sheetId || s.properties?.title === logSheet.title)) fail('unsafe');
-    const receipt = await post(sheets + file.id + ':batchUpdate', prepareSheet(header, wrapHeader));
-    if (receipt?.spreadsheetId !== file.id || receipt.replies?.length !== 3) fail('unsafe');
+    const batch = prepareSheet(header, singleLine);
+    const receipt = await post(sheets + file.id + ':batchUpdate', batch);
+    if (receipt?.spreadsheetId !== file.id || receipt.replies?.length !== batch.requests.length) fail('unsafe');
   }
 
   async function openLog(file, recordWrite) {

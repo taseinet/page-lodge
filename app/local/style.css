@@ -56,6 +56,9 @@ header{background:var(--paper);border-bottom:1px solid var(--line)}
 .tools .link-button .ico{height:20px;width:20px}
 .scene{margin-top:var(--section-gap);min-height:148px;height:clamp(152px,12.5vw,192px);position:relative;border-radius:var(--radius-scene);display:flex;flex-direction:column;gap:14px;align-items:flex-start;justify-content:center;padding-left:clamp(28px,3.15vw,48px);isolation:isolate;overflow:hidden;background:#e3f1ec}
 .scenery{position:absolute;inset:0;background:url(lake.svg) right center/cover no-repeat;z-index:-2}
+/* 首帧保留横幅和卡片的尺寸与底色，先让书签文字可见。 */
+.opening .scenery{visibility:hidden}
+.opening .tile{background:color-mix(in srgb,var(--tone) 7%,var(--tile-base))}
 #book-title{font:600 clamp(25px,2.2vw,32px)/1.35 var(--font-display);color:#224d46;letter-spacing:.02em}
 .search{width:min(408px,100%);background:rgba(255,255,255,.93);border:1px solid #e0eae59c;box-shadow:var(--shadow-search);display:flex;align-items:center;gap:10px;height:44px;border-radius:var(--radius-search);padding:0 12px 0 16px;color:#738d86;transition:box-shadow .2s}
 .search:focus-within{box-shadow:0 0 0 3px #84b8a64d}
@@ -106,6 +109,8 @@ button.title:hover h2{color:var(--main)}
 .tile{position:relative;display:flex;align-items:center;background:var(--paint);border-radius:var(--radius-tile);border:1px solid rgb(29 49 48 / .04);min-width:0;height:var(--tile-height);transition:box-shadow .14s,border-color .14s}
 .tile:hover,.tile:focus-within{box-shadow:0 3px 10px #2843400d;border-color:#2e685e30}
 .tile a{display:flex;align-items:center;gap:12px;padding:0 13px;height:100%;width:100%;color:#233437;font-size:13.5px;font-weight:600;border-radius:var(--radius-tile)}
+/* 固定行高保留占位，给卡片外的拖动标记和焦点框留出空间。 */
+.tile[data-book]{content-visibility:auto;overflow-clip-margin:12px}
 .tile .site{width:19px;height:19px;flex:none;display:grid;place-items:center}
 .site :is(svg,img){width:100%;height:100%;display:block;object-fit:contain}
 .tile canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.13;filter:blur(13px) saturate(.85);clip-path:inset(0 round var(--radius-tile));pointer-events:none}

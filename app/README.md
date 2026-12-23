@@ -36,11 +36,15 @@ https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
 
 ### 运行和权限
 
+26.12.23.15 起，统一扩展在[构建时](./tests/build.mjs)为工具栏按钮复用四种尺寸的品牌图标和三语扩展名称。点击时由[后台](./local/google-background.js)在当前窗口新开前台标签页，直达同一个 `index.html`，保留原标签。无需 `tabs` 或 `activeTab` 权限。无后台的离线测试包和网页预览不注册此按钮。
+
 页面先读 IndexedDB。扩展使用 `favicon` 读取本机图标、`identity` 打开 Google 授权页、`alarms` 在启用同步后安排后台核对。`storage` 只用于 [chrome.storage.session](https://developer.chrome.com/docs/extensions/reference/api/storage) 暂存短期访问令牌及其有效期等信息。本机模式不请求 Google 授权或启动定时同步。
 
 用户主动连接或重新授权时，后台通过 [launchWebAuthFlow](https://developer.chrome.com/docs/extensions/reference/api/identity#method-launchWebAuthFlow) 打开 Google 网页，只请求 `drive.file`。无需自建服务器。Drive 和 Sheets 请求由后台发往 `www.googleapis.com` 和 `sheets.googleapis.com`。后台休眠后可复用有效授权。令牌剩余有效期不超过 60 秒、浏览器重启、扩展重新加载或更新后，后台暂停同步，等待用户重新授权，不自动续期。选错账号时保留原绑定和本机修改，可再次选择原账号。
 
 26.12.23.13 起，首次建表使用「我的云端硬盘」根目录下的私有目录 `PageLodge/Bookmarks/`。目录使用固定英文名，与表格分别按应用标记查找。已有同步表沿用原位置和文件标识，不补建目录，不增加授权范围。详见[连接与同步设计](../_docs/20261222-公共__连接与同步设计.md#从一台电脑开始)。
+
+26.12.23.16 起，新表在[初始化](./local/google-transport.mjs)时将 `Operations` 的 A 至 D 列设为截断显示，行高设为 21 像素。日常追加不单独发格式请求。已有表不会因预览或读取自动改动格式。
 
 授权有效时，编辑后按所选范围主动同步，浏览器运行时约每分钟检查一次，失败后延长重试间隔。点「立即同步」可手动核对。「停止同步」清除会话中的凭据并保留本机数据。当前支持绑定一个账号和一张专用表。遇到多表、缺少必要的共同版本或记录异常时暂停并保留数据。不要直接编辑或清理表格的历史记录。
 
@@ -52,7 +56,9 @@ https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
 
 26.12.23.10 起，扩展与实时预览在「设置 → 显示江南水乡插画」下提供「静态原画」「飞燕与水纹」「加上摇橹」。默认静态。手动切换立即生效，关闭插画时收起选项，重新勾选后恢复原选择。动效按当前浏览器配置保存，同一配置下已打开的页栈标签也会更新。系统启用「减少动态效果」时仍可主动选择动效。
 
-选择动效后，新标签页先显示原画和本机书签，约 1.8 秒后在空闲时加载本地[动效脚本](./local/lake-motion.js)和[样式](./local/lake-motion.css)。切到后台或横幅滚出视口时暂停，切回静态时移除动效层。见[动效测试](./tests/landscape-motion.test.mjs)。
+26.12.23.14 起，新标签页先绘制本机书签文字，下一帧恢复卡片渐变和已启用的水乡原画。卡片沿用固定高度，远离视口的内容由浏览器延后绘制，搜索和键盘操作仍覆盖完整列表。见[长列表测试](./tests/bookmark-visibility.test.mjs)和[开页实测](../_docs/20261222-公共__本地开发与技术验证记录.md#26122314-新标签页绘制优化)。
+
+已选动效时，重开标签页约 1.8 秒后在空闲时加载本地[动效脚本](./local/lake-motion.js)和[样式](./local/lake-motion.css)。切到后台或横幅滚出视口时暂停，切回静态时移除动效层。见[动效测试](./tests/landscape-motion.test.mjs)。
 
 本机会记住分类选择，包括“全部”。打开过书签后，“推荐”排在分类内容上方，跨分类展示打开次数最多的 10 条，同次数时最近打开的在前。输入筛选词时暂时隐藏。仅在本机保存书签标识、累计次数和先后顺序。
 

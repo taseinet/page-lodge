@@ -41,7 +41,8 @@ async function readImage(src) {
 function pixels(img) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d');
+  // 取色需要立即回读像素，避免首开时等待显卡完成整批绘制。
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(img, 0, 0, 32, 32);
   return ctx.getImageData(0, 0, 32, 32).data;
 }

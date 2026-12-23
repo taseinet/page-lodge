@@ -85,9 +85,9 @@
         '正文': ['本文', 'Body text'],
         '按分类整理书签': ['カテゴリ別にブックマークを整理', 'Organize bookmarks by category'],
         '书签底色': ['ブックマークの背景', 'Bookmark backgrounds'],
-        '单色书签从中心的 10% 主色渐淡到边缘的 4.5%。多色书签按 110° 渐变，两端混入 6% 原色，中间混入 10%。': [
-            '単色の場合はサイトのメインカラーを中心の 10% から端の 4.5% まで徐々に薄くします。複数色の場合は両端を 6%、中間を 10% とし、110° のグラデーションにします。',
-            'A single color fades from 10% at the center to 4.5% at the edges. Multicolor backgrounds use a 110° gradient with 6% color at the ends and 10% in between.'
+        '单色书签从中心的 12% 主色渐淡到边缘的 4%。多色书签在名称下方铺 12% 主色，向右渐变为 7% 辅色。': [
+            '単色の場合はメインカラーを中心の 12% から端の 4% まで徐々に薄くします。複数色の場合は名前の下にメインカラーを 12% 重ね、右側に向かって 7% のサブカラーへ移ります。',
+            'Single-color backgrounds fade from 12% at the center to 4% at the edges. Two-tone backgrounds blend 12% of the main color behind the name into 7% of the second color on the right.'
         ],
         '按钮状态': ['ボタンの状態', 'Button states'],
         '主按钮高 34 px，文字 13 px。悬停时加深至 #27695f，键盘聚焦时显示 3 px 外框，禁用时不透明度为 48%。': [
@@ -229,7 +229,7 @@
             </section>
             <section class="guide-panel">
                 <h2>${text('书签底色')}</h2>
-                <p>${text('单色书签从中心的 10% 主色渐淡到边缘的 4.5%。多色书签按 110° 渐变，两端混入 6% 原色，中间混入 10%。')}</p>
+                <p>${text('单色书签从中心的 12% 主色渐淡到边缘的 4%。多色书签在名称下方铺 12% 主色，向右渐变为 7% 辅色。')}</p>
                 <p>${text('深色模式采用青灰底色 #304643，网站标志的混色比例保持不变。')}</p>
                 <div class="guide-bookmarks" inert>
                     ${window.sampleBookmark('mail.google.com', 'Gmail')}

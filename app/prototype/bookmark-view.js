@@ -9,6 +9,17 @@ window.pruneTrash = function (data, now = Date.now()) {
   return true;
 };
 
+// 内置图标和 Chrome 缓存图标共用底色。让主色铺在标题下，辅色从右侧淡入。
+window.bookmarkPaint = function (main, accent) {
+  const tint = (color, percent, base = 'var(--tile-base)') =>
+    `color-mix(in srgb, ${color} ${percent}%, ${base})`;
+  if (!accent) {
+    return `radial-gradient(ellipse 52% 145%, ${tint(main, 12)} 12%, ${tint(main, 10)} 46%, ${tint(main, 4)} 100%)`;
+  }
+  return `radial-gradient(ellipse 66% 160% at 30% 50%, ${tint(main, 12, 'transparent')} 10%, ${tint(main, 9, 'transparent')} 40%, transparent),
+    radial-gradient(ellipse 57% 150% at 86% 50%, ${tint(accent, 7)}, var(--tile-base))`;
+};
+
 // 原型与本地版共用书签横条。分类选择与点击次数单独保存在本机，不写入书签副本。
 window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
   const { t } = window.PageLodgeI18n;
@@ -23,25 +34,22 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
   }
 
   const swatch={
-    'mail.google.com':['#e44747','#eaa442','#5aaa74','#5086d2'],
-    'drive.google.com':['#3884de','#1f9b67','#e7b646'],
-    'figma.com':['#f16c45','#9650d5','#39abc2','#1ab180'],
-    'calendar.google.com':['#477de5','#477de5','#48a967','#e5a941'],
+    'mail.google.com':['#df4444','#479961'],
+    'drive.google.com':['#3884de','#1f9b67'],
+    'figma.com':['#f16c45','#9650d5'],
+    'calendar.google.com':['#477de5','#48a967'],
     'translate.google.com':['#4485ec','#768492'],
-    'slack.com':['#dc4a7c','#dfa040','#20a180','#499bdb'],
-    'chatgpt.com':['#384944'],'notion.so':['#303638'],'github.com':['#363b45'],'youtube.com':['#f33d36'],
-    'docs.google.com':['#347bec'],'trello.com':['#1983ce'],'dribbble.com':['#eb5793'],'unsplash.com':['#3a4249'],
-    'pinterest.com':['#ed3b48'],'behance.net':['#1965e9'],'codepen.io':['#22272b'],'developer.mozilla.org':['#313b43','#3f84cc'],
+    'slack.com':['#dc4a7c','#20a180'],
+    'chatgpt.com':['#656f70'],'notion.so':['#606668'],'github.com':['#606876'],'youtube.com':['#f33d36'],
+    'docs.google.com':['#347bec'],'trello.com':['#1983ce'],'dribbble.com':['#eb5793'],'unsplash.com':['#626a69'],
+    'pinterest.com':['#ed3b48'],'behance.net':['#1965e9'],'codepen.io':['#60666b'],'developer.mozilla.org':['#59636b','#3f84cc'],
     'open.spotify.com':['#21a85f'],'bilibili.com':['#f57195']
   };
-  const fallback=['#51897d','#7d8fb1','#a98c67','#5486a0','#8e7c9c'];
+  const fallback=['#287462','#4468a3','#975f26','#286a92','#805795'];
   function tileArt(host, title) {
     const palette = Object.hasOwn(swatch, host) ? swatch[host] :
       [fallback[[...host].reduce((v,c) => v + c.codePointAt(0), 0) % fallback.length]];
-    const tint = (tone, n) => `color-mix(in srgb, ${tone} ${n}%, var(--tile-base))`;
-    const paint = palette.length === 1
-      ? `radial-gradient(ellipse 55% 135%, ${tint(palette[0], 10)}, ${tint(palette[0], 4.5)})`
-      : `linear-gradient(110deg, ${palette.map((c, i) => tint(c, i === 0 || i === palette.length - 1 ? 6 : 10)).join(',')})`;
+    const paint = window.bookmarkPaint(...palette);
     const art = window.siteIcon(host) || `<span class="initial">${esc(Array.from(title)[0]?.toUpperCase())}</span>`;
     return { style: `--paint:${paint};--tone:${palette[0]}`,
       content: `<span class="site" aria-hidden="true">${art}</span><span class="ellipsis">${esc(title)}</span>` };

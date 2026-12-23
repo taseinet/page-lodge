@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openExtension } from './chrome.cjs';
 import { output } from './build.mjs';
+import { addGroup, append, checkLibrary, deleteBook, emptyLibrary, restoreBook } from '../local/bookmarks.js';
 
 const site = 'https://example.invalid/';
 const titles = page => page.locator('.tile a .ellipsis').allTextContents();
@@ -33,6 +34,23 @@ async function add(page, name, path, firstGroup) {
 async function menu(page, index, command) {
   await page.locator('[data-group] .tile a').nth(index).click({ button: 'right' });
   await page.locator('#menu [data-do="' + command + '"]').click();
+}
+
+async function openTrash(page, count) {
+  await action(page, 'settings');
+  await page.locator('dialog [data-do="trash"]').click();
+  const rows = page.locator('dialog .trash-item');
+  assert.equal(await rows.count(), count);
+  return rows;
+}
+
+async function restoreFromTrash(page, name) {
+  const row = await openTrash(page, 1);
+  assert.ok((await row.innerText()).includes(name));
+  await row.locator('[data-do="restore"]').click();
+  await row.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('dialog').isVisible());
+  assert.equal(await page.locator('.deletion').count(), 0);
 }
 
 async function preview(page, body) {
@@ -223,8 +241,8 @@ test('B12–13 书签和分类顺序在重开后保留，本机独立顺序与�
   assert.equal(await page.locator('.chunk').nth(1).locator('.tile').count(), 2);
 });
 
-test('B06 单入口删除满 7 秒后不能撤销，重开仍为删除状态', async t => {
-  const { page } = await start(t);
+test('B06、E11 单入口删除满 7 秒后不能撤销，重开仍可从回收站恢复', async t => {
+  const { page, restart } = await start(t);
   await add(page, '临时书签', 'short', '阅读');
   const startTime = Date.now();
   await menu(page, 0, 'deleteBook');
@@ -243,6 +261,11 @@ test('B06 单入口删除满 7 秒后不能撤销，重开仍为删除状态', a
     return data.deletions;
   });
   assert.deepEqual(removed, []);
+  const next = (await restart()).page;
+  await next.locator('.book-tools').waitFor();
+  assert.deepEqual(await titles(next), []);
+  await restoreFromTrash(next, '临时书签');
+  assert.deepEqual(await titles(next), ['临时书签']);
 });
 
 test('L04 写入中断时不关闭表单或误报成功，再次提交只写入一份', async t => {
@@ -439,6 +462,9 @@ test('推荐区右键拦截浏览器菜单，优先管理当前分类入口，�
   };
   for (const [filter, expected] of [['全部', '阅读'], ['个人', '阅读'], ['工作', '工作']]) {
     await page.locator('.filters').getByText(filter, { exact: true }).click();
+    await choose('deleteBook');
+    assert.equal(await page.locator('dialog [data-do="removeEntry"]').innerText(), '仅从「' + expected + '」移除');
+    await cancel(page);
     await choose('book');
     assert.equal(await page.locator('dialog option:checked').textContent(), expected);
     if (filter !== '工作') await cancel(page);
@@ -508,4 +534,185 @@ test('书签卡片不再预留三点按钮，右键和 Shift+F10 打开菜单且
   assert.equal(page.url(), initial);
   assert.deepEqual(opened, []);
   assert.equal(await page.locator('.recommendations').count(), 0);
+});
+
+test('B06 仅从所点分类移除，保留推荐，刷新撤销后恢复原位置并沿用最新书签', async t => {
+  const { page } = await start(t);
+  const shared = link('admin', '管理台');
+  await preview(page, folder('工作', shared) +
+    folder('服务器', link('before', '监控') + shared + link('after', '日志')));
+  await submit(page);
+  await closed(page);
+  const cards = page.locator('[data-group] .tile');
+  const names = cards.locator('.ellipsis');
+  const recommended = page.locator('.recommendations .ellipsis');
+  const entry = await cards.nth(2).getAttribute('data-book');
+  await page.evaluate(() => window.addEventListener('click', e => e.preventDefault(), { once: true }));
+  await cards.nth(2).locator('a').click();
+  assert.equal(await recommended.innerText(), '管理台');
+
+  const remove = page.locator('dialog [data-do="removeEntry"]');
+  await menu(page, 2, 'deleteBook');
+  assert.equal(await page.locator('dialog button:focus').innerText(), '全都不删除');
+  assert.equal(await remove.innerText(), '仅从「服务器」移除');
+  await remove.click();
+  await closed(page);
+  assert.deepEqual(await names.allTextContents(), ['管理台', '监控', '日志']);
+  assert.equal(await recommended.innerText(), '管理台');
+
+  await menu(page, 0, 'book');
+  await title(page).fill('新管理台');
+  await url(page).fill(site + 'new');
+  await submit(page);
+  await closed(page);
+  await page.reload();
+  await page.locator('.deletion').waitFor();
+  await action(page, 'undo');
+  await page.locator('.deletion').waitFor({ state: 'hidden' });
+  assert.deepEqual(await names.allTextContents(), ['新管理台', '监控', '新管理台', '日志']);
+  assert.equal(await cards.nth(2).getAttribute('data-book'), entry);
+  assert.equal(await recommended.innerText(), '新管理台');
+  assert.equal(await page.locator('.tile a[href="' + site + 'new"]').count(), 3);
+
+  // 再移除这个入口，剩下的单入口书签仍应直接删除。
+  await menu(page, 2, 'deleteBook');
+  await remove.click();
+  await closed(page);
+  await openTrash(page, 0);
+  await cancel(page);
+  await menu(page, 0, 'deleteBook');
+  assert.ok(await page.locator('dialog').isHidden());
+  await recommended.waitFor({ state: 'detached' });
+  assert.deepEqual(await names.allTextContents(), ['监控', '日志']);
+});
+
+test('B06 过期的移除请求不能删掉最后一个入口，撤销也不能关联后来新建的同网址书签', () => {
+  const data = emptyLibrary();
+  const work = addGroup(data, '工作');
+  const server = addGroup(data, '服务器');
+  append(data, work, '管理台', site);
+  append(data, server, '管理台', site);
+  const { id, bookId } = server.items[0];
+  deleteBook(data, bookId, id);
+  const partial = data.deletions[0];
+  assert.throws(() => deleteBook(data, bookId, work.items[0].id), /无法单独移除/);
+  assert.equal(work.items.length, 1);
+  deleteBook(data, bookId);
+  append(data, work, '新书签', site);
+  assert.equal(restoreBook(data, partial.id), '书签已删除，无法恢复此分类中的副本');
+  assert.equal(data.books[bookId], undefined);
+  assert.equal(server.items.length, 0);
+  checkLibrary(data);
+});
+
+test('E11 同时删除只进回收站一次，撤销同步移出，恢复时找回各分类原位置和推荐', async t => {
+  const { page, context } = await start(t);
+  const shared = link('shared', '共享资料');
+  await preview(page, folder('工作', link('mail', '邮箱') + shared + link('tool', '工具')) +
+    folder('阅读', shared + link('news', '新闻')));
+  await submit(page);
+  await closed(page);
+  await page.evaluate(() => window.addEventListener('click', e => e.preventDefault(), { once: true }));
+  await page.locator('[data-group] a').nth(1).click();
+  const recommended = page.locator('.recommendations .ellipsis');
+  await recommended.waitFor();
+
+  const removeAll = async () => {
+    await menu(page, 1, 'deleteBook');
+    await submit(page);
+    await closed(page);
+    assert.deepEqual(await titles(page), ['邮箱', '工具', '新闻']);
+  };
+  await removeAll();
+  await openTrash(page, 1);
+  await cancel(page);
+  await action(page, 'undo');
+  await page.locator('.deletion').waitFor({ state: 'detached' });
+  await openTrash(page, 0);
+  await cancel(page);
+
+  await removeAll();
+  const other = await context.newPage();
+  await other.goto('chrome://newtab/');
+  await other.locator('.book-tools').waitFor();
+  const otherRows = await openTrash(other, 1);
+  await restoreFromTrash(page, '共享资料');
+  await otherRows.waitFor({ state: 'detached', timeout: 5000 });
+  assert.deepEqual(await recommended.allTextContents(), ['共享资料']);
+  const sections = page.locator('.chunk[data-group]');
+  assert.deepEqual(await titles(sections.nth(0)), ['邮箱', '共享资料', '工具']);
+  assert.deepEqual(await titles(sections.nth(1)), ['共享资料', '新闻']);
+});
+
+test('E11 恢复时沿用同网址的新内容，原分类全无时才归入待整理', () => {
+  const data = emptyLibrary();
+  const work = addGroup(data, '工作');
+  const read = addGroup(data, '阅读');
+  append(data, work, '旧名称', site);
+  append(data, read, '旧名称', site);
+  deleteBook(data, work.items[0].bookId);
+  const removal = data.trash[0].id;
+  append(data, read, '新名称', site);
+  const current = read.items[0].bookId;
+  assert.equal(restoreBook(data, removal, { fromTrash: true }), undefined);
+  assert.equal(read.items.length, 1);
+  assert.equal(work.items[0].bookId, current);
+  assert.equal(data.books[current].title, '新名称');
+  assert.equal(restoreBook(data, removal, { fromTrash: true }), '这条记录已不在回收站中');
+  deleteBook(data, current);
+  data.groups = [];
+  assert.equal(restoreBook(data, data.trash[0].id, { fromTrash: true }), undefined);
+  assert.equal(data.groups[0].name, '待整理');
+  assert.deepEqual(data.groups[0].items.map(e => e.bookId), [current]);
+  checkLibrary(data);
+});
+
+test('E11 每天首次打开只清理超过 15 天的记录，多标签页不重复清理，不动同网址的新书签', async t => {
+  const { page, context } = await start(t);
+  const now = new Date(2026, 11, 19, 10).getTime();
+  await page.clock.setFixedTime(now);
+  const revision = await page.evaluate(async () => {
+    const library = await (await import('./storage.js')).openLibrary();
+    const { addGroup, append, deleteBook } = await import('./bookmarks.js');
+    const data = await library.write(null, next => {
+      const g = addGroup(next, '资料');
+      const limit = 15 * 86400000;
+      for (const [name, age] of [['过期', limit + 1], ['恰好十五天', limit], ['昨天', 86400000]]) {
+        append(next, g, name, 'https://example.invalid/');
+        deleteBook(next, g.items[0].bookId);
+        next.trash.at(-1).deletedAt = Date.now() - age;
+      }
+      next.deletions = [];
+      append(next, g, '后来添加', 'https://example.invalid/');
+    });
+    library.close();
+    return data.revision;
+  });
+  const check = async (expected, changes) => {
+    await page.locator('.tile').waitFor();
+    await page.waitForFunction(async () => {
+      const library = await (await import('./storage.js')).openLibrary();
+      const data = await library.read();
+      library.close();
+      return data.lastTrashCheck === new Date().toDateString();
+    });
+    const data = await page.evaluate(async () => {
+      const library = await (await import('./storage.js')).openLibrary();
+      const result = await library.read();
+      library.close();
+      return result;
+    });
+    assert.equal(data.revision, revision + changes);
+    assert.deepEqual(data.trash.map(r => r.book.title), expected);
+    assert.deepEqual(await titles(page), ['后来添加']);
+  };
+  const other = await context.newPage();
+  await Promise.all([page.reload(), other.goto('chrome://newtab/')]);
+  await check(['恰好十五天', '昨天'], 1);
+  await page.clock.setFixedTime(now + 60000);
+  await page.reload();
+  await check(['恰好十五天', '昨天'], 1);
+  await page.clock.setFixedTime(now + 86400000);
+  await page.reload();
+  await check(['昨天'], 2);
 });

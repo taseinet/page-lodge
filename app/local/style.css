@@ -114,7 +114,7 @@ body.compact{--tile-height:42px;--tile-gap:9px}
 .muted{color:var(--muted);font-size:13px}
 
 /* 操作菜单、编辑与导入 */
-#menu{position:fixed;z-index:20;min-width:144px;max-width:calc(100% - 16px);overflow-wrap:anywhere;padding:5px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-search);box-shadow:0 8px 30px #233b3430;max-height:calc(100vh - 16px);overflow:auto}
+#menu{position:fixed;z-index:30;min-width:144px;max-width:calc(100% - 16px);overflow-wrap:anywhere;padding:5px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-search);box-shadow:0 8px 30px #233b3430;max-height:calc(100vh - 16px);overflow:auto}
 #menu button{display:flex;width:100%;align-items:center;padding:8px 12px;gap:10px;border-radius:7px;text-align:left;font-size:13px}
 #menu button:hover,#menu button:focus-visible{background:var(--hover)}
 #menu .ico{width:16px;height:16px}
@@ -127,6 +127,15 @@ body:has(dialog[open]){overflow:hidden}
 dialog .head{margin-bottom:17px}
 .dialog-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px;align-items:center;justify-content:flex-end}
 .dialog-actions .action{min-height:37px;height:auto;min-width:72px;padding-block:7px;white-space:normal}
+.removal-options .action{flex:1 1 auto;max-width:100%;overflow-wrap:anywhere}
+.trash-list{list-style:none;padding:0 4px;margin:12px -4px 0;max-height:48dvh;overflow:auto}
+.trash-item{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.trash-item>div{min-width:0;flex:1;display:grid;gap:3px}
+.trash-item strong{font-size:14px;font-weight:600}
+.trash-item small{font-size:12px;color:var(--main)}
+.trash-item small.muted{color:var(--muted);line-height:1.5}
+.trash-item .action{flex:none;color:var(--main)}
+.trash-empty{text-align:center;padding:34px 0 16px}
 dialog label.field{display:block;font-size:13px;font-weight:600}
 .field+.field{margin-top:15px}
 .field input,.field select{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}

@@ -1,3 +1,14 @@
+// 每天按本机日期检查一次。仅清除时间明确且已超过 15 整天的记录。
+window.pruneTrash = function (data, now = Date.now()) {
+  const day = new Date(now).toDateString();
+  if (!data.trash?.length || data.lastTrashCheck === day) return false;
+  const cutoff = now - 15 * 86400000;
+  data.trash = data.trash.filter(({ deletedAt }) =>
+    !Number.isSafeInteger(deletedAt) || deletedAt <= 0 || deletedAt >= cutoff);
+  data.lastTrashCheck = day;
+  return true;
+};
+
 // 原型与本地版共用书签横条。分类选择与点击次数单独保存在本机，不写入书签副本。
 window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
   const { t } = window.PageLodgeI18n;
@@ -51,6 +62,37 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     </div>`;
   }
   const tile = entry => card(books()[entry.bookId], entry.id);
+
+  function addRemovalOption(form, groupName, remove) {
+    const actions = form.querySelector('.dialog-actions');
+    actions.classList.add('removal-options');
+    actions.querySelector('[type="submit"]').classList.replace('primary', 'danger');
+    actions.insertAdjacentHTML('beforeend', button('removeEntry', '', t('仅从「{0}」移除', groupName), '', 'action primary'));
+    actions.querySelector('[data-do="removeEntry"]').onclick = remove;
+  }
+
+  function showTrash(modal, data, unfiledName, message = '') {
+    const names = new Map(data.groups.map(g => [g.id, g.name]));
+    const date = new Intl.DateTimeFormat(window.PageLodgeI18n.locale, { dateStyle: 'medium' });
+    const rows = (data.trash || []).slice().reverse().map(({ id, book, positions, deletedAt }) => {
+      const categories = positions.map(p => names.get(p.groupId)).filter(Boolean).join(t('、')) || unfiledName;
+      const when = Number.isFinite(new Date(deletedAt).getTime()) ? t('删除于 {0}', date.format(deletedAt)) : '';
+      return `<li class="trash-item">
+        <div><strong class="ellipsis" title="${esc(book.title)}">${esc(book.title)}</strong>
+          <span class="ellipsis muted" title="${esc(book.url)}">${esc(book.url)}</span>
+          <small class="ellipsis" title="${esc(categories)}">${esc(t('恢复到 {0}', categories))}</small>
+          <small class="muted">${esc(when)}</small></div>
+        <button type="button" class="action" data-do="restore" data-id="${esc(id)}"
+          aria-label="${esc(t('恢复「{0}」', book.title))}">${t('恢复')}</button>
+      </li>`;
+    }).join('');
+    const form = modal(t('回收站'), `
+      <p class="muted">${t('每天首次打开页栈时，自动清除已删除超过 15 天的内容。')}</p>
+      ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
+      ${rows ? `<ul class="trash-list">${rows}</ul>` : `<p class="trash-empty muted">${t('回收站是空的')}</p>`}
+      <div class="dialog-actions">${button('settings', '', t('返回设置'), '', 'action')}</div>`);
+    form.querySelector('[data-do="close"]').focus({ preventScroll: true });
+  }
 
   // 分类按钮沿用原来的定位。书签右键菜单跟随指针，键盘则以当前链接为锚点。
   let trigger, menuScrollX, menuScrollY;
@@ -161,5 +203,5 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     loadIcons?.(area);
     if (key) showRecommendations();
   }
-  return { lastFilter, selectFilter, tile, sampleBookmark, rendered, showMenu, focusTrigger: () => trigger.focus() };
+  return { lastFilter, selectFilter, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
 };

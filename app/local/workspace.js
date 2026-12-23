@@ -62,19 +62,24 @@ function unavailable() {
   if (dialog.open) invalid(t('无法读取本机书签，请重新加载页面。'));
 }
 
+// 回收站没有待填写的表单，可跟随另一个标签页的删除、恢复及每日清理更新。
+const inTrash = () => dialog.open && dialog.querySelector('.trash-list, .trash-empty');
+const refreshBlocked = () => saving || drag || (dialog.open && !inTrash()) || !menu.hidden;
+
 // 只广播已落盘的版本号，正在填写的表单、操作菜单和拖拽目标不被刷新覆盖。
 async function refresh() {
-  if (!refreshNeeded || !library || saving || drag || dialog.open || !menu.hidden) return;
+  if (!refreshNeeded || !library || refreshBlocked()) return;
   refreshNeeded = false;
   try {
     const latest = await library.read();
     if (db && latest.revision <= db.revision) return;
-    if (saving || drag || dialog.open || !menu.hidden) {
+    if (refreshBlocked()) {
       refreshNeeded = true;
       return;
     }
     db = latest;
     render();
+    if (inTrash()) cards.showTrash(modal, db, t('待整理'));
   } catch {
     unavailable();
   }
@@ -331,6 +336,7 @@ function settings(){
      <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
     toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
+    settingRow('trash','trash',t('回收站'))+
     `<p class="notice">${t('书签只保存在此浏览器，不会连接 Google。')}</p>`);
   form.onchange = async ({ target }) => {
     if (target.name === 'landscape' || target.name === 'compact') {
@@ -394,11 +400,12 @@ function confirmDeletion(id) {
   const removeAll = () => save(next => deleteBook(next, book.id));
   if (groups.length === 1) return removeAll();
   const others=esc(categoryNames(groups.filter(g=>g!==current)));
-  modal(t('同时删除这条书签？'),
+  const form = modal(t('删除书签'),
     `<p>${t('除了「{0}」，以下分类也在使用「{1}」。',esc(current.name),esc(book.title))}</p>
      <p class="notice">${others}</p>
-     <p class="muted">${t('确认后，这条书签会从 {0} 个分类中一起删除。7 秒内可撤销。',groups.length)}</p>`,
+     <p class="muted">${t('“同时删除”会从全部 {0} 个分类中删除这条书签。两种操作均可在 7 秒内撤销。',groups.length)}</p>`,
     removeAll,t('同时删除'),t('全都不删除'));
+  cards.addRemovalOption(form, current.name, () => save(next => deleteBook(next, book.id, id)));
 }
 
 function showDeletions() {
@@ -410,11 +417,12 @@ function showDeletions() {
     db.deletions = db.deletions.filter(d => d.expires > now);
     library.pruneDeletions().catch(() => toast(t('保存失败，未写入本次修改。请重试。')));
   }
-  for (const { id, book, expires } of db.deletions) {
+  for (const { id, book, expires, removedFrom } of db.deletions) {
     earliest = Math.min(earliest, expires);
     const notice = document.createElement('div');
     notice.className = 'message deletion';
-    notice.innerHTML = `<span class="ellipsis">${t('已删除「{0}」', esc(book.title))}</span>
+    const message = removedFrom ? t('已从「{0}」移除「{1}」', removedFrom, book.title) : t('已将「{0}」移至回收站', book.title);
+    notice.innerHTML = `<span class="ellipsis">${esc(message)}</span>
       <button type="button" data-do="undo" data-id="${esc(id)}">${t('撤销')}</button>`;
     $('#messages').append(notice);
   }
@@ -423,9 +431,22 @@ function showDeletions() {
 
 function undo(id) {
   save(next => {
-    const problem = restoreBook(next, id);
+    const problem = restoreBook(next, id, { unfiledName: t('待整理') });
     if (problem) throw new InputError(t(problem));
   }, t('已撤销删除'), { latest: true });
+}
+
+async function restoreTrashItem(id) {
+  const item = db.trash?.find(record => record.id === id);
+  if (!item) return;
+  const ok = await save(next => {
+    const problem = restoreBook(next, id, { fromTrash: true, unfiledName: t('待整理') });
+    if (problem) throw new InputError(t(problem));
+  }, '', { latest: true, keepOpen: true });
+  if (ok) {
+    const book = byUrl(db).get(item.book.url);
+    cards.showTrash(modal, db, t('待整理'), t('已恢复「{0}」', book.title));
+  }
 }
 
 document.addEventListener('click',e=>{
@@ -440,6 +461,8 @@ document.addEventListener('click',e=>{
     case 'close':dialog.close();break;
     case 'view': clearSearch(); filter = cards.selectFilter(''); render(); window.scrollTo(0, 0); break;
     case 'settings':settings();break;
+    case 'trash':cards.showTrash(modal, db, t('待整理'));break;
+    case 'restore':restoreTrashItem(id);break;
     case 'syncOptions':syncOptions();break;
     case 'undo':undo(id);break;
     case 'filter':filter=cards.selectFilter(id);render();break;
@@ -552,7 +575,22 @@ area.addEventListener('dragend', endDrag);
 $('#lens').innerHTML = icon('search');
 try {
   library = await openLibrary({ unavailable });
-  requestRefresh();
+  refreshNeeded = true;
+  await refresh();
+  if (db?.trash?.length && db.lastTrashCheck !== new Date().toDateString()) {
+    // 首屏绘制后再清理，不占用新标签页的首次读取。
+    requestAnimationFrame(() => setTimeout(async () => {
+      try {
+        const revision = await library.pruneDeletions(window.pruneTrash);
+        if (revision !== undefined) {
+          channel.postMessage(revision);
+          requestRefresh();
+        }
+      } catch {
+        toast(t('回收站清理失败，下次打开时重试。'));
+      }
+    }, 0));
+  }
 } catch {
   unavailable();
 }

@@ -31,15 +31,23 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
   }
 
   // 清理已过期的撤销内容时也要重读，不能用旧标签页的快照覆盖后来保存的记录。
-  async function pruneDeletions() {
+  async function pruneDeletions(pruneTrash) {
     const tx = db.transaction('libraries', 'readwrite');
     try {
       const data = await tx.store.get(key);
-      if (data?.deletions.some(d => d.expires <= Date.now())) {
-        data.deletions = data.deletions.filter(d => d.expires > Date.now());
+      const now = Date.now();
+      const expired = data?.deletions.some(d => d.expires <= now);
+      // 多个标签页同时启动时，只有首次检查会写入日期。清理失败时日期也随事务回滚。
+      const before = data?.trash?.length;
+      const checked = data && pruneTrash?.(data, now);
+      const changed = checked && data.trash.length !== before;
+      if (expired || checked) {
+        if (expired) data.deletions = data.deletions.filter(d => d.expires > now);
+        if (changed) data.revision++;
         await tx.store.put(data, key);
       }
       await tx.done;
+      if (changed) return data.revision;
     } catch (error) {
       await tx.done.catch(() => {});
       throw error;

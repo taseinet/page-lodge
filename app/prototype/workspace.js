@@ -496,6 +496,7 @@ function settings(){
      <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
     toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
+    settingRow('trash','trash',t('回收站'))+
     settingRow('view','guide',t('设计规范'),'guide')+settingRow('sync','computer',t('同步演示'))+
     settingRow('reset','undo',t('恢复示例数据'))+`<p class="notice">${future?t('这是本地原型，书签、待办和便签仅保存在此浏览器。请使用测试数据。'):t('这是本地原型，书签仅保存在此浏览器。请使用测试数据。')}</p>`);
   form.onchange=({target})=>{
@@ -780,58 +781,99 @@ function remove(list,id,msg){
 function deleteBook(id){
   const current=owner(id),book=bookOf(find(current.items,id));
   const groups=groupsFor(book.id);
-  function removeAll(){
+  function remove(onlyCurrent){
     hideToast();
-    const positions=groups.map(g=>{
+    const positions=(onlyCurrent?[current]:groups).map(g=>{
       const index=g.items.findIndex(e=>e.bookId===book.id);
       const local=db.deviceOrders?.[g.id],localIndex=local?.indexOf(g.items[index].id);
       return {groupId:g.id,index,entry:g.items[index],next:g.items[index+1]?.id,localIndex,localNext:local?.[localIndex+1]};
     });
+    const removal={id:uid(),book,positions,deletedAt:Date.now()};
+    if(onlyCurrent)removal.removedFrom=current.name;
     change(()=>{
       for(const p of positions)group(p.groupId).items.splice(p.index,1);
-      delete db.books[book.id];
+      if(!onlyCurrent){
+        (db.trash??=[]).push(removal);
+        delete db.books[book.id];
+      }
     });
-    showDeletion(book,positions);
+    showDeletion(removal);
   }
-  if(groups.length===1)return removeAll();
+  if(groups.length===1)return remove(false);
   const others=esc(categoryNames(groups.filter(g=>g!==current)));
-  modal(t('同时删除这条书签？'),
+  const form=modal(t('删除书签'),
     `<p>${t('除了「{0}」，以下分类也在使用「{1}」。',esc(current.name),esc(book.title))}</p>
      <p class="notice">${others}</p>
-     <p class="muted">${t('确认后，这条书签会从 {0} 个分类中一起删除。7 秒内可撤销。',groups.length)}</p>`,
-    removeAll,t('同时删除'),'',t('全都不删除'));
+     <p class="muted">${t('“同时删除”会从全部 {0} 个分类中删除这条书签。两种操作均可在 7 秒内撤销。',groups.length)}</p>`,
+    ()=>remove(false),t('同时删除'),'',t('全都不删除'));
+  cards.addRemovalOption(form,current.name,()=>{remove(true);dialog.close()});
 }
 
 // 每次删除单独计时，只恢复受影响的入口，保留这段时间内的其他修改。
-function showDeletion(book,positions){
+function showDeletion(removal){
+  const {id,book,removedFrom,deletedAt}=removal;
   const notice=document.createElement('div');
   notice.className='message deletion';
-  notice.innerHTML=`<span class="ellipsis">${t('已删除「{0}」',esc(book.title))}</span><button type="button" data-do="undo">${t('撤销')}</button>`;
+  notice.dataset.id=id;
+  const message=removedFrom?t('已从「{0}」移除「{1}」',removedFrom,book.title):t('已将「{0}」移至回收站',book.title);
+  notice.innerHTML=`<span class="ellipsis">${esc(message)}</span><button type="button" data-do="undo">${t('撤销')}</button>`;
   $('#messages').append(notice);
-  const expires=Date.now()+7000;
+  const expires=deletedAt+7000;
   const timer=setTimeout(()=>notice.remove(),7000);
   notice.querySelector('button').onclick=e=>{
     e.stopPropagation();
     clearTimeout(timer);notice.remove();
-    if(Date.now()>=expires)return;
-    const existing=booksByUrl().get(book.url);
-    const destinations=positions.filter(p=>group(p.groupId));
-    if(!destinations.length)return toast(t('原分类已删除，无法恢复到原位置'));
-    change(()=>{
-      if(!existing)db.books[book.id]=book;
-      for(const p of destinations){
-        const g=group(p.groupId);
-        if(containsUrl(g,book.url))continue;
-        const next=g.items.findIndex(e=>e.id===p.next);
-        g.items.splice(next<0?p.index:next,0,{...p.entry,bookId:existing?.id||book.id});
-        const local=db.deviceOrders?.[g.id];
-        if(local){
-          const nextLocal=local.indexOf(p.localIndex===undefined?p.next:p.localNext);
-          local.splice(nextLocal<0?(p.localIndex??p.index):nextLocal,0,p.entry.id);
-        }
-      }
-    },t('已撤销删除'));
+    if(Date.now()<expires)restoreBook(removal,true);
   };
+}
+function trashDialog(message){
+  cards.showTrash(modal,db,sampleName('待整理'),message);
+}
+function restoreBook({id,book,positions,removedFrom},quick=false){
+  // 沿用其他页面已保存的分类和书签，但不能丢掉当前页面尚未写入的修改。
+  if(!volatile){
+    try{db=JSON.parse(localStorage.getItem(KEY))||db}
+    catch{volatile=true}
+  }
+  if(!removedFrom&&!db.trash?.some(item=>item.id===id)){
+    render();
+    if(!quick)trashDialog();
+    return;
+  }
+  const current=removedFrom?db.books[book.id]:booksByUrl().get(book.url)||book;
+  if(!current)return toast(t('书签已删除，无法恢复此分类中的副本'));
+  const destinations=positions.filter(p=>group(p.groupId));
+  if(removedFrom&&!destinations.length)return toast(t('原分类已删除，无法恢复到原位置'));
+  change(()=>{
+    if(!removedFrom){
+      db.trash=db.trash.filter(item=>item.id!==id);
+      db.books[current.id]=current;
+      if(!destinations.length){
+        const name=sampleName('待整理');
+        let g=db.groups.find(item=>item.name===name);
+        if(!g){
+          g={id:uid(),name,glyph:'folder',items:[]};
+          db.groups.push(g);
+        }
+        destinations.push({groupId:g.id,index:g.items.length,entry:positions[0].entry});
+      }
+    }
+    for(const p of destinations){
+      const g=group(p.groupId);
+      if(containsUrl(g,current.url))continue;
+      const next=g.items.findIndex(e=>e.id===p.next);
+      g.items.splice(next<0?p.index:next,0,{...p.entry,bookId:current.id});
+      const local=db.deviceOrders?.[g.id];
+      if(local){
+        const nextLocal=local.indexOf(p.localIndex===undefined?p.next:p.localNext);
+        local.splice(nextLocal<0?(p.localIndex??p.index):nextLocal,0,p.entry.id);
+      }
+    }
+  },quick?t('已撤销删除'):'');
+  if(!quick){
+    $(`.deletion[data-id="${CSS.escape(id)}"]`)?.remove();
+    trashDialog(volatile?t('浏览器未能保存数据，刷新将丢失本次修改'):t('已恢复「{0}」',current.title));
+  }
 }
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-do]');
@@ -842,6 +884,8 @@ document.addEventListener('click',e=>{
     case 'close':dialog.close();break;
     case 'view':dialog.close();previewLogo='a';setView(id);break;
     case 'settings':settings();break;
+    case 'trash':trashDialog();break;
+    case 'restore':restoreBook(find(db.trash,id));break;
     case 'syncOptions':syncOptions();break;
     case 'sync':sync();break;
     case 'editSyncDemo':editSyncDemo(id);break;
@@ -849,7 +893,7 @@ document.addEventListener('click',e=>{
     case 'orderSyncDemo':orderSyncDemo();break;
     case 'recoveryDemo':recoveryDemo();break;
     case 'reset':
-      modal(t('恢复示例数据'),`<p>${future?t('将清除这份原型中导入和编辑的书签、分类、待办、便签及显示设置。浏览器原有书签不受影响。'):t('将重置本原型的书签、分类和显示设置。浏览器原有书签不受影响。')}</p>`,()=>{
+      modal(t('恢复示例数据'),`<p>${future?t('将清除这份原型中导入和编辑的书签、分类、回收站、待办、便签及显示设置。浏览器原有书签不受影响。'):t('将重置本原型的书签、分类、回收站和显示设置。浏览器原有书签不受影响。')}</p>`,()=>{
         document.querySelectorAll('.deletion').forEach(el=>el.remove());
         change(()=>{db=linkBookmarks(seed());collapsed.clear();setView(future?'home':'books')},t('已恢复示例数据'),true);
       },t('确认恢复'));break;
@@ -979,4 +1023,24 @@ area.addEventListener('drop',e=>{
 area.addEventListener('dragend',endDrag);
 $('#lens').innerHTML=icon('search');
 render();
+// 首屏显示后重读已保存的副本，避免清理时写回另一标签页修改前的旧数据。
+function checkTrash(){
+  if(volatile)return;
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY));
+    if(!saved)return;
+    if(window.pruneTrash(saved))localStorage.setItem(KEY,JSON.stringify(saved));
+    db.trash=saved.trash;
+    db.lastTrashCheck=saved.lastTrashCheck;
+  }catch{return toast(t('回收站清理失败，下次打开时重试。'))}
+  if(dialog.open&&dialog.querySelector('.trash-list'))trashDialog();
+}
+if(db.trash?.length&&db.lastTrashCheck!==new Date().toDateString()){
+  // 获得清理锁后再让出一轮事件循环，让其他页面刚写入的数据有机会送达。
+  async function afterPaint(){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    checkTrash();
+  }
+  requestAnimationFrame(()=>navigator.locks?navigator.locks.request(KEY+'.trash',afterPaint):afterPaint());
+}
 })();

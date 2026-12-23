@@ -62,6 +62,72 @@ async function importFile(page, body) {
     return snapshot(page);
 }
 
+test('B06 原型导入同网址后可按分类移除和撤销，窄屏长分类名不挤出弹窗', async t => {
+    const page = await openPage(t);
+    const item = link('https://example.invalid/admin', '管理台');
+    const name = '服务器' + 'ABC'.repeat(20);
+    const db = await importFile(page, folder('管理工作', item) + folder(name, item));
+    const [work, server] = db.groups.slice(-2);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.locator('[data-group="' + server.id + '"] .tile a').click({ button: 'right' });
+    await page.locator('#menu [data-do="deleteBook"]').click();
+    const remove = page.locator('dialog [data-do="removeEntry"]');
+    assert.equal(await remove.textContent(), '仅从「' + name + '」移除');
+    assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await remove.click();
+    const after = await snapshot(page);
+    assert.deepEqual(after.groups.at(-2), work);
+    assert.deepEqual(after.groups.at(-1).items, []);
+    assert.deepEqual(after.books, db.books);
+    assert.equal(after.trash?.length ?? 0, 0);
+    await page.locator('.deletion button').click();
+    assert.deepEqual((await snapshot(page)).groups.slice(-2), [work, server]);
+});
+
+test('E11 原型整条删除只入站一次，恢复时保留同网址的新内容并补齐入口', async t => {
+    const page = await openPage(t);
+    const url = 'https://example.invalid/service';
+    const item = link(url, '服务');
+    const db = await importFile(page, folder('工作', item) + folder('工具', item));
+    await page.locator('.tile a[href="' + url + '"]').first().click({ button: 'right' });
+    await page.locator('#menu [data-do="deleteBook"]').click();
+    await submit(page).click();
+    assert.equal((await snapshot(page)).trash.length, 1);
+    await importFile(page, folder('工作', link(url, '新版服务')));
+    await page.locator('#tools [data-do="settings"]').click();
+    await page.locator('dialog [data-do="trash"]').click();
+    await page.locator('dialog [data-do="restore"]').click();
+    const after = await snapshot(page);
+    assert.equal(after.trash.length, 0);
+    assert.equal(await page.locator('.deletion').count(), 0);
+    const [work, tools] = after.groups.slice(-2);
+    assert.equal(work.items.length, 1);
+    assert.equal(after.books[work.items[0].bookId].title, '新版服务');
+    assert.deepEqual(tools.items, [{ id: db.groups.at(-1).items[0].id, bookId: work.items[0].bookId }]);
+});
+
+test('E11 原型重开后清理过期记录，原分类已删除的书签恢复到待整理', async t => {
+    const page = await openPage(t);
+    const url = 'https://example.invalid/expired';
+    await importFile(page, folder('原分类', link(url, '资料')));
+    await page.locator('.tile a[href="' + url + '"]').click({ button: 'right' });
+    await page.locator('#menu [data-do="deleteBook"]').click();
+    const saved = await snapshot(page);
+    saved.groups.pop();
+    saved.trash.push({ ...saved.trash[0], id: 'old', deletedAt: Date.now() - 16 * 86400000 });
+    await page.evaluate(db => localStorage.setItem('pagelodge.demo.v2', JSON.stringify(db)), saved);
+    await page.reload();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('pagelodge.demo.v2')).trash.length === 1);
+    assert.equal((await snapshot(page)).trash[0].id, saved.trash[0].id);
+    await page.locator('#tools [data-do="settings"]').click();
+    await page.locator('dialog [data-do="trash"]').click();
+    await page.locator('dialog [data-do="restore"]').click();
+    const after = await snapshot(page);
+    assert.equal(after.groups.at(-1).name, '待整理');
+    assert.equal(after.books[after.groups.at(-1).items[0].bookId].url, url);
+    assert.equal(after.trash.length, 0);
+});
+
 test('I01 按完整路径归类，书签栏根目录和缺失上级的文件夹归入待整理', async t => {
     const page = await openPage(t);
     const body = `<DT><H3 PERSONAL_TOOLBAR_FOLDER="true">书签栏</H3><DL><p>

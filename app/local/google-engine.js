@@ -6,6 +6,7 @@ import { authorize } from './google-api.mjs';
 import { fail } from './google-transport.mjs';
 
 const minute = 60000;
+const deferredUntil = local => Math.max(0, local.google.defer || 0, ...local.deletions.map(d => d.expires));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const emptyRemote = () => ({ shared: { revision: 0, books: {}, groups: [], deletions: [] }, history: [], head: '' });
 
@@ -95,7 +96,10 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
         return request(url, { ...init, signal: AbortSignal.timeout(25000) });
       }
     });
-    if (expected && api.accountId !== expected) fail('accountChanged');
+    if (expected && api.accountId !== expected) {
+      await identity.clear?.();
+      fail('accountChanged');
+    }
     return api;
   }
 
@@ -110,6 +114,8 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
   async function preview(documentId) {
     const local = await read();
     if (local.google?.active) fail('changed');
+    // 主动发起新连接时重新选账号，不复用已取消预览的选择。
+    await identity.clear?.();
     const api = await connect(local, true);
     const file = await locate(api, local.google);
     const creation = await get('google-creation');
@@ -193,7 +199,7 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     const local = await read();
     const link = local.google;
     if (!link?.active || (!manual && ((!retry && link.next > now()) || (link.issue && link.issue !== 'network')))) return;
-    const defer = Math.max(0, link.defer || 0, ...local.deletions.map(d => d.expires));
+    const defer = deferredUntil(local);
     if (defer > now()) return defer - now();
     try {
       const api = await connect(local, false);
@@ -256,9 +262,19 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     if (!link?.active || link.issue !== 'conflict' || !review || review.revision !== message.revision ||
         local.revision !== message.revision || review.head !== message.head) fail('changed');
     validateChoices(review, message);
-    const api = await connect(local, false);
-    const file = await locate(api, link);
-    const remote = await api.read(file);
+    let remote;
+    try {
+      const api = await connect(local, false);
+      remote = await api.read(await locate(api, link));
+    } catch (error) {
+      // 在处理冲突期间也可能失去会话。重新授权后从共同版本重新核对，不套用过期选择。
+      if (['authorization', 'accountChanged'].includes(error.code)) {
+        link.issue = error.code;
+        delete link.review;
+        await commit(local.revision, local);
+      }
+      throw error;
+    }
     const base = baseline(await get('google-sync'), remote);
     let current;
     if (remote.head === review.head) {
@@ -287,9 +303,20 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
 
   async function reauthorize() {
     const local = await read();
-    if (!local.google?.active || local.google.issue !== 'authorization') fail('changed');
+    if (!local.google?.active || !['authorization', 'accountChanged'].includes(local.google.issue)) fail('changed');
+    await identity.clear?.();
     await connect(local, true);
-    await run(true);
+    // 授权窗口打开期间可能又删除了书签。保留撤销时间，不能让已恢复的连接一直停在授权提示。
+    const latest = await read();
+    const link = latest.google;
+    if (!link?.active || link.epoch !== local.google.epoch || link.issue !== local.google.issue) fail('changed');
+    if (link.pending && deferredUntil(latest) > now()) {
+      link.issue = '';
+      link.next = 0;
+      await commit(latest.revision, latest);
+    } else {
+      await run(true);
+    }
   }
   return { preview, confirm, run, resolve, reauthorize };
 }

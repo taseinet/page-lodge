@@ -1,4 +1,4 @@
-// 令牌仅保留在当前连接的闭包内。调用方指定各自的应用标记，所有文件访问都按标记复核。
+// 传输层只在当前连接的闭包内使用令牌。调用方指定各自的应用标记，所有文件访问都按标记复核。
 const drive = 'https://www.googleapis.com/drive/v3';
 const sheets = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const mimeType = 'application/vnd.google-apps.spreadsheet';
@@ -12,6 +12,7 @@ export function fail(code, reason) {
 
 // Chrome 的异常可能带有账号或服务端返回内容。只识别已知提示，其余统一归为未知错误。
 function authorizationReason(error) {
+  if (typeof error?.reason === 'string' && /^A\d{2}$/.test(error.reason)) return error.reason;
   const message = typeof error?.message === 'string' ? error.message : '';
   if (/not signed in|only the primary user account|invalid_grant|invalid credentials/i.test(message)) return 'A01';
   if (/turned off browser signin/i.test(message)) return 'A02';

@@ -18,21 +18,29 @@
 
 打开 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。预览只监听本机，由终端启动时按 `Ctrl+C` 停止。保存 `local/style.css` 后直接换样式，保留搜索、弹窗和输入。修改界面脚本、HTML 或共用插画会重新载入页面，未保存的输入可能丢失。预览服务只提供页面资源清单内的文件及更新通知，不接收书签。改动预览服务或资源清单本身需要重启服务。
 
-**只安装一个页栈。** 统一扩展同时提供本机书签和真实 Google 同步。26.12.23.5 起新表固定使用英文表头，完整旧中文表头仍然可用。网页预览及自动测试用虚构账号和模拟表，不能用来登录。测试构建只写入 `app/tests/build/fixture/`，不更新 Chrome 安装。
+**每个浏览器配置只安装一个页栈。** 统一扩展同时提供本机书签和真实 Google 同步。26.12.23.9 起，Chrome、Edge 和 ego-lite 共用 Google 网页授权。原 Chrome 授权版保存在 `codex/chrome-26.12.23.8`。26.12.23.5 起新表固定使用英文表头，完整旧中文表头仍然可用。网页预览及自动测试用虚构账号和模拟表，不能用来登录。测试构建不更新已有安装。
 
 ### 生成和安装
 
-1. 开发者在 Google Cloud 配置 Chrome 扩展类型的 OAuth 客户端、Drive API 和 Sheets API，扩展标识与[固定开发公钥](./tests/google-config.mjs)匹配。构建时优先使用 `PAGELODGE_GOOGLE_CLIENT_ID`，未设置时从本机已有 `app/dist/google/manifest.json` 核对标识并取得公开客户端 ID。未配置时拒绝生成交付包。无需输入密钥或密码。
-2. 运行 `npm --prefix app/tests run build` 生成 `app/dist/pagelodge/`，包含三语资源、四个尺寸的图标和后台。新安装在 Chrome 扩展管理页选择「加载已解压的扩展程序」，只加载该目录。已有相同标识的安装沿用原路径升级，不要同时加载两个目录。
-3. 这台电脑用原联调包路径 `app/dist/google/` 原位升级。核对原路径、扩展 ID 与包内容后备份旧程序文件，将新包部署到原路径并在扩展管理页重新加载。重新构建不会自动替换该目录。请在更新前结束编辑，保留 Chrome 个人资料和扩展安装，不要通过卸载重装升级。
+页栈在同一个 Google Cloud 项目中使用 Drive API 和 Sheets API，保留原 `PageLodge Chrome` 客户端。新建的网页应用客户端 `PageLodge Web` 仅登记一个[授权重定向 URI](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow)，与[固定开发公钥](./tests/google-config.mjs)对应的扩展标识匹配。
+
+```text
+https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
+```
+
+1. 用环境变量 `PAGELODGE_GOOGLE_WEB_CLIENT_ID` 指定网页应用的公开客户端 ID。未设置时，构建脚本读取本机已由 Git 忽略的 `app/tests/.env.local` 中的同名变量。缺少 ID 时停止构建，不回退到原 Chrome 客户端。无需下载或保存客户端密钥。
+2. 运行 `npm --prefix app/tests run build` 生成 `app/dist/pagelodge/`，包含三语资源、四个尺寸的图标和后台。新安装在浏览器扩展管理页选择「加载已解压的扩展程序」，只加载该目录。
+3. 已安装时先结束编辑，核对原路径和扩展 ID，保留浏览器个人资料和扩展安装。沿用原路径更新文件，在扩展管理页重新加载，勿卸载重装。这台电脑的原联调包路径 `app/dist/google/` 需备份旧程序文件后单独部署新包，构建不会自动替换该目录。
 4. 如需合并旧本机版，必须先经本人允许。在两个旧安装目录临时加入[本机迁移页](./tests/transfer-local.html)和[配套脚本](./tests/transfer-local.js)，关闭其他页栈标签，从旧本机版和旧联调版分别打开迁移页，在接收页复制并再次核对。目标已有不一致的数据时不能继续。保留原扩展直至数据核对和新版验证均完成。迁移工具不进入交付包。
-5. 点击「＋」或按 `Ctrl + T`，首次在页内选择「仅在本机使用」或「连接 Google」。忽略提示时继续本机使用。可随时从「设置 → 同步」连接。请本人完成授权并核对账号、所选分类和数量，确认后再创建或合并专用表。旧联调绑定和旧测试表不参与同步。
+5. 点击「＋」或按 `Ctrl + T`，首次在页内选择「仅在本机使用」或「连接 Google」。忽略提示时继续本机使用。首次同步请本人在 Google 网页选账号并授权，回到页栈核对账号、所选分类和数量，确认后才建表或上传。已有统一版绑定时在「设置 → 同步」点「重新授权」，选择原账号。旧联调绑定和旧测试表不参与同步。
 
 ### 运行和权限
 
-页面仍然先读 IndexedDB。扩展仅使用 `favicon` 读取本机图标、`identity` 获取用户授权、`alarms` 在启用同步后安排后台核对。Google 范围仅为 `drive.file`，网络请求由扩展后台发往 `www.googleapis.com` 和 `sheets.googleapis.com`。本机模式不请求 Google 授权或启动定时同步。
+页面先读 IndexedDB。扩展使用 `favicon` 读取本机图标、`identity` 打开 Google 授权页、`alarms` 在启用同步后安排后台核对。`storage` 只用于 [chrome.storage.session](https://developer.chrome.com/docs/extensions/reference/api/storage) 暂存短期访问令牌及其有效期等信息。本机模式不请求 Google 授权或启动定时同步。
 
-编辑后按所选范围主动同步，浏览器运行时约每分钟检查一次，失败后延长重试间隔。点「立即同步」可手动核对。「停止同步」保留本机数据。当前支持绑定一个账号和一张专用表。换账号、遇到多表、缺少必要的共同版本或记录异常时暂停并保留数据。不要直接编辑或清理表格的历史记录。
+用户主动连接或重新授权时，后台通过 [launchWebAuthFlow](https://developer.chrome.com/docs/extensions/reference/api/identity#method-launchWebAuthFlow) 打开 Google 网页，只请求 `drive.file`。无需自建服务器。Drive 和 Sheets 请求由后台发往 `www.googleapis.com` 和 `sheets.googleapis.com`。后台休眠后可复用有效授权。令牌剩余有效期不超过 60 秒、浏览器重启、扩展重新加载或更新后，后台暂停同步，等待用户重新授权，不自动续期。选错账号时保留原绑定和本机修改，可再次选择原账号。
+
+授权有效时，编辑后按所选范围主动同步，浏览器运行时约每分钟检查一次，失败后延长重试间隔。点「立即同步」可手动核对。「停止同步」清除会话中的凭据并保留本机数据。当前支持绑定一个账号和一张专用表。遇到多表、缺少必要的共同版本或记录异常时暂停并保留数据。不要直接编辑或清理表格的历史记录。
 
 26.12.23.8 自动合并能确定的修改，只在需要选择时提示[处理同步冲突](../_docs/20261223-公共__Google同步使用流程.md#处理同步冲突)。可先批量选择再逐项调整，含删除时需另行确认。稍后可从「设置 → 同步」继续。确认前整批暂停，本机仍可编辑。详见[同步设计](../_docs/20261222-公共__连接与同步设计.md)和[存储说明](../_docs/20261222-公共__数据边界与表结构.md)。
 
@@ -52,9 +60,12 @@
 
 ### 三款浏览器的网页授权试验
 
-从仓库根目录运行 `node app/tests/web-auth-probe.mjs`，默认在 Windows 上依次验证 Chrome、Edge 和 ego-lite。也可以在命令后指定 `chrome`、`msedge` 或 `ego-lite`。需要本机安装对应的浏览器，ego-lite 默认使用 `C:/Program Files/Citro Labs/ego lite/Application/ego.exe`。
+从仓库根目录运行以下命令，默认在 Windows 上依次验证 Chrome、Edge 和 ego-lite。也可以在命令后指定 `chrome`、`msedge` 或 `ego-lite`。需要本机安装对应的浏览器，ego-lite 默认使用 `C:/Program Files/Citro Labs/ego lite/Application/ego.exe`。
 
-[试验脚本](./tests/web-auth-probe.mjs)使用临时扩展、独立配置和本机模拟授权站点，验证短期凭据到期、完整重启及登录失效后的静默回调。不会加载日常配置或连接 Google，不随常规测试运行，也不进入交付包。真实 Google 授权的限制见[验证结果](../_docs/20261222-公共__本地开发与技术验证记录.md#三款浏览器统一网页授权与自动续期验证)。
+- `node app/tests/web-auth-sync.mjs` 在[临时构建](./tests/web-auth-sync.mjs)中模拟 Google 授权和表格读写，检查首次确认、会话凭据复用、账号不符、手动重新授权及停止同步。默认还会依次在三款浏览器中读写同一份模拟表格。命令后指定 `chrome`、`msedge` 或 `ego-lite` 时只检查指定浏览器的独立流程。
+- `node app/tests/web-auth-probe.mjs` 用[本机模拟授权站点](./tests/web-auth-probe.mjs)验证短期凭据到期、完整重启及登录失效后的静默回调。此试验独立于交付版的手动重新授权流程。
+
+以上脚本使用独立配置，不加载日常配置或连接 Google，也不进入交付包。模拟结果和实际验证范围见[技术验证记录](../_docs/20261222-公共__本地开发与技术验证记录.md)。
 
 ## 独立表格联调包
 

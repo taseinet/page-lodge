@@ -1,12 +1,15 @@
 import { openDatabase } from './storage.js';
 import { createEngine } from './google-engine.js';
+import { webIdentity } from './web-identity.mjs';
+import { clientId } from './google-client.js';
 
 const page = chrome.runtime.getURL('index.html');
 const alarm = 'pagelodge-sync';
 const updates = new BroadcastChannel('pagelodge-local');
+const identity = webIdentity({ identity: chrome.identity, session: chrome.storage?.session, clientId });
 const database = openDatabase(() => { database.then(db => db.close()); });
 const service = database.then(db => createEngine({
-  db, identity: chrome.identity, request: fetch, notify: revision => updates.postMessage(revision)
+  db, identity, request: fetch, notify: revision => updates.postMessage(revision)
 }));
 let queue = Promise.resolve(), timer;
 function serialize(action) {
@@ -21,6 +24,7 @@ async function schedule() {
   if (!active) {
     clearTimeout(timer);
     await chrome.alarms.clear(alarm);
+    await identity.clear();
     return false;
   }
   if (!await chrome.alarms.get(alarm)) await chrome.alarms.create(alarm, { periodInMinutes: 1 });
@@ -38,8 +42,9 @@ function sync(manual = false, retry = false) {
   });
 }
 
-chrome.runtime.onStartup.addListener(() => sync().catch(() => {}));
-chrome.runtime.onInstalled.addListener(() => sync().catch(() => {}));
+// 浏览器重启或扩展更新会清空会话，立即核对，避免沿用之前的「已同步」状态。
+chrome.runtime.onStartup.addListener(() => sync(false, true).catch(() => {}));
+chrome.runtime.onInstalled.addListener(() => sync(false, true).catch(() => {}));
 chrome.alarms.onAlarm.addListener(event => {
   if (event.name === alarm) sync().catch(() => {});
 });
@@ -58,7 +63,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       operation = serialize(engine => engine.resolve(message));
       operation.then(() => sync()).catch(() => {});
       break;
-    case 'reauthorize': operation = serialize(engine => engine.reauthorize()); break;
+    case 'reauthorize':
+      operation = serialize(engine => engine.reauthorize());
+      operation.then(() => sync()).catch(() => {});
+      break;
     case 'manual': operation = sync(true); break;
     case 'sync': operation = sync(); break;
     default: return;

@@ -240,6 +240,26 @@ test('后台收到 401 后重启仍保留本机编辑，主动重新授权后才
   assert.ok(appends(google)[0].url.includes('/' + original + '/'));
 });
 
+test('重新授权期间出现待撤销操作，保留等待时间，到期后后台可自行继续', async () => {
+  const google = fakeGoogle(), a = device(google, sample());
+  await a.connect();
+  a.edit(data => { data.google.issue = 'authorization'; book(data).title = '待发送'; });
+  const grant = google.identity.getAuthToken;
+  google.identity.getAuthToken = options => {
+    if (options.interactive) a.edit(data => { data.google.defer = Date.now() + 7000; });
+    return grant(options);
+  };
+  google.calls.length = 0;
+  await a.engine.reauthorize();
+  assert.equal(a.read().google.issue, '');
+  assert.ok(await a.engine.run() > 0);
+  assert.equal(appends(google).length, 0);
+  a.edit(data => { data.google.defer = 0; });
+  await a.engine.run();
+  assert.equal(appends(google).length, 1);
+  assert.equal(a.read().google.pending, false);
+});
+
 test('后台核对到其他账号立即暂停，不向该账号找表或写入，未同步编辑仍在', async () => {
   const google = fakeGoogle(), a = device(google, sample());
   await a.connect();
@@ -451,9 +471,13 @@ test('恢复原绑定后先核对冲突，授权、本机版本或云端版本�
   const auth = google.identity.getAuthToken;
   google.identity.getAuthToken = async () => { throw new Error('User did not approve access.'); };
   await assert.rejects(a.engine.resolve(original), { code: 'authorization' });
+  assert.equal(a.read().google.issue, 'authorization');
+  assert.equal(a.read().google.review, undefined);
+  assert.equal(book(a.read()).title, '本机修改');
   google.identity.getAuthToken = auth;
   b.edit(data => { book(data).title = '又一次云端更新'; });
   await b.sync();
+  await a.engine.reauthorize();
   await assert.rejects(a.engine.resolve(original), { code: 'changed' });
   assert.equal(a.read().google.review.conflicts[0].remote, '又一次云端更新');
   const current = answer(a, 'remote');

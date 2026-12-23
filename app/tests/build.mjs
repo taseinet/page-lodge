@@ -2,10 +2,11 @@
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { chromium } from 'playwright';
 import sourceManifest from '../local/manifest.json' with { type: 'json' };
 import { versionFields } from './version.mjs';
-import { extensionKey, scope } from './google-config.mjs';
+import { extensionKey } from './google-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const output = resolve(here, 'build/fixture');
@@ -34,13 +35,14 @@ const productLabels = {
   en: ['PageLodge', 'Organize bookmarks in every new tab. Keep them on this device or sync with your own Google Sheet.']
 };
 
-// 仅使用已有扩展清单中的公开客户端标识，不读取用户资料，也不保存密钥。
+// 网页客户端和旧 Chrome 扩展客户端的回调方式不同，不回退到旧安装的标识。
 async function clientId() {
-  if (process.env.PAGELODGE_GOOGLE_CLIENT_ID) return process.env.PAGELODGE_GOOGLE_CLIENT_ID;
+  if (process.env.PAGELODGE_GOOGLE_WEB_CLIENT_ID) return process.env.PAGELODGE_GOOGLE_WEB_CLIENT_ID;
   try {
-    const old = JSON.parse(await readFile(resolve(here, '../dist/google/manifest.json'), 'utf8'));
-    if (old.key === extensionKey) return old.oauth2?.client_id;
-  } catch { /* 未安装旧版的开发机使用环境变量。 */ }
+    return parseEnv(await readFile(join(here, '.env.local'), 'utf8')).PAGELODGE_GOOGLE_WEB_CLIENT_ID;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }
 
 async function icons() {
@@ -66,24 +68,24 @@ async function icons() {
 }
 
 export async function build(destination = output, client) {
-  if (destination === release && !client) throw new Error('需要正式 Google 客户端配置');
+  if (destination === release && !client) throw new Error('请配置 PAGELODGE_GOOGLE_WEB_CLIENT_ID');
   if (client !== undefined && !/^\d+-[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(client)) {
-    throw new Error('请配置 Chrome 扩展的 Google OAuth 公开客户端标识');
+    throw new Error('请配置 Google 网页应用的 OAuth 公开客户端标识');
   }
   const manifest = { ...sourceManifest, ...extensionVersion, key: extensionKey };
   const resources = new Map(assets);
   if (client) {
     Object.assign(manifest, {
-      permissions: ['favicon', 'identity', 'alarms'],
+      permissions: ['favicon', 'identity', 'alarms', 'storage'],
       host_permissions: ['https://www.googleapis.com/*', 'https://sheets.googleapis.com/*'],
-      oauth2: { client_id: client, scopes: [scope] },
       background: { service_worker: 'google-background.js', type: 'module' },
       content_security_policy: {
         extension_pages: "script-src 'self'; object-src 'none'; font-src 'none'; connect-src https://www.googleapis.com https://sheets.googleapis.com"
       }
     });
     resources.set('sync-service.js', join(source, 'sync-client.js'));
-    for (const name of ['reconcile.js', 'google-api.mjs', 'google-transport.mjs', 'google-engine.js', 'google-background.js']) {
+    resources.set('google-client.js', Buffer.from('export const clientId = ' + JSON.stringify(client) + ';\n'));
+    for (const name of ['reconcile.js', 'google-api.mjs', 'google-transport.mjs', 'google-engine.js', 'google-background.js', 'web-identity.mjs']) {
       resources.set(name, join(source, name));
     }
   }

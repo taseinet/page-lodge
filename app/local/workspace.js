@@ -423,9 +423,20 @@ function dismissWelcome() {
 }
 
 function syncError(error) {
+  const reason = /^A\d{2}$/.test(error.reason) ? error.reason : '';
+  const authorization = {
+    A03: '页栈的 Google 授权配置有误，请联系开发者。',
+    A04: 'Google 授权已取消或被拒绝。书签仍可在本机使用。',
+    A05: '无法连接 Google 授权页，请检查网络后重试。',
+    A06: '浏览器无法打开 Google 授权窗口，请重试。',
+    A08: '请重新授权，允许页栈访问同步表格。',
+    A10: 'Google 授权已失效，请重新授权。本机修改已保留。',
+    A14: '无法验证 Google 授权结果，请重试。',
+    A15: '此浏览器不支持 Google 网页授权。书签仍可在本机使用。'
+  };
   const messages = {
-    accountChanged: '账号已变更，请在 Chrome 中切回原账号。本机修改已保留。',
-    authorization: 'Google 授权未完成，请检查 Chrome 登录状态后重新连接。',
+    accountChanged: '请选择原来用于同步的 Google 账号。本机修改已保留。',
+    authorization: authorization[reason] ?? 'Google 授权未完成，请重试。',
     network: '连接中断，请检查网络后重试。',
     conflict: '两边的修改有冲突，已暂停同步。本机和云端的数据均已保留。',
     missingBase: '旧版未保留这个分类上次同步的内容，无法自动比较。已保留两边的书签，请先取消勾选该分类。',
@@ -433,7 +444,7 @@ function syncError(error) {
     pending: '上次建表的结果尚未确认。请稍后重试，页栈不会重复建表。',
     changed: '书签或表格已变动，请重新连接并核对。'
   };
-  return t(messages[error.code] ?? copy.unsafe) + (/^A\d{2}$/.test(error.reason) ? ' (' + error.reason + ')' : '');
+  return t(messages[error.code] ?? copy.unsafe) + (reason ? ' (' + reason + ')' : '');
 }
 
 async function flushChanges(verify = false, manual = false) {
@@ -591,6 +602,9 @@ function reviewConflicts(automatic = false) {
         reviewExpired = true;
         dialog.close();
         toast(t('书签已变动，请重新核对冲突。'));
+      } else if (['authorization', 'accountChanged'].includes(error.code)) {
+        dialog.close();
+        toast(syncError(error));
       } else {
         invalid(error.code ? syncError(error) : t('未能应用选择，请重试。'));
         update();
@@ -613,10 +627,11 @@ function syncOptions() {
   const active = link?.active;
   const review = pendingReview();
   const description = !active ? t('书签仅保存在本机。保存排序和分类设置不会开启同步。') :
+    link.issue === 'authorization' ? t('请重新授权以恢复 Google 同步。本机修改已保留。') :
     link.issue ? syncError({ code: link.issue }) : syncFailed ? t(copy.unsafe) :
     link.pending ? t(offline || !navigator.onLine ? '修改已保存在本机，恢复联网后自动重试。' :
       '修改已保存在本机，正在等待同步。') : t(copy.active);
-  const retry = !offline && active && (link.issue === 'authorization' ?
+  const retry = !offline && active && (['authorization', 'accountChanged'].includes(link.issue) ?
     button('reauthorize', '', t('重新授权'), '', 'action primary') :
     button('manualSync', '', t('立即同步'), '', review ? 'action' : 'action primary'));
   const form = modal(t('同步设置'), `
@@ -657,6 +672,7 @@ async function connectGoogle(source) {
   const form = modal(title, `
     <div class="sync-connection"><strong>${esc(t(copy.account, table?.account ?? service.testAccount))}</strong>
       <p class="muted">${t(copy.notice)}</p>
+      ${offline ? '' : `<p class="muted">${t('重启浏览器或授权到期后，需要重新授权才能继续同步。')}</p>`}
     </div>${syncFields()}
     <p class="notice" role="status" id="sync-summary"></p>`, data => {
       if (submit.disabled) return;
@@ -798,8 +814,17 @@ document.addEventListener('click',e=>{
       flushChanges(true, true);
       break;
     case 'reauthorize':
-      service.send('reauthorize').then(() => { dialog.close(); requestRefresh(); },
-        error => { if (dialog.open) invalid(syncError(error)); });
+      target.disabled = true;
+      target.form.querySelector('.error').hidden = true;
+      service.send('reauthorize').then(() => {
+        if (target.isConnected && dialog.open) dialog.close();
+        requestRefresh();
+      }, error => {
+        if (target.isConnected && dialog.open) {
+          invalid(syncError(error));
+          target.form.querySelector('.error').scrollIntoView({ block: 'nearest' });
+        }
+      }).finally(() => { target.disabled = false; });
       break;
     case 'disconnect':
       save(next => { next[binding].active = false; }, t('已停止同步，书签和修改仍保存在本机。')).then(done => {

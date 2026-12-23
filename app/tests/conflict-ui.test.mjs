@@ -16,7 +16,7 @@ async function connected(t, path, language = 'zh-CN') {
   // 仅替换临时扩展的授权和传输。另一端用独立客户端读写同一张虚构表。
   const background = join(path, 'google-background.js');
   const source = await readFile(background, 'utf8');
-  const code = source.replace('identity: chrome.identity, request: fetch', 'identity: provider.identity, request: provider.request');
+  const code = source.replace('db, identity, request: fetch', 'db, identity: provider.identity, request: provider.request');
   assert.notEqual(code, source);
   await writeFile(background, `
     import { fakeGoogle } from './google-fake.mjs';

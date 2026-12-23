@@ -9,9 +9,12 @@
 | 操作 | 命令 |
 | --- | --- |
 | 启动网页预览 | `npm --prefix app/tests run dev` |
+| 确定新交付版本号，每个新版本执行一次 | `npm --prefix app/tests run version:next` |
 | 生成扩展目录 | `npm --prefix app/tests run build` |
 | 重新构建并运行全部测试 | `npm --prefix app/tests test` |
 | 分别测量开发版或原型 | `npm --prefix app/tests run bench:local` 或 `npm --prefix app/tests run bench` |
+
+本机版与 Google 联调版共用[源清单](./local/manifest.json)中的版本号。按本机交付日期使用「年.月.日.当天序号」，各段不补零。[Chrome 显示和更新](https://developer.chrome.com/docs/extensions/reference/manifest/version)都使用 `version`。每天第一版从 1 开始，当天每次交付新版本加 1，例如 `27.1.5.1`、`27.1.5.2`、`27.1.5.3`，次日第一版为 `27.1.6.1`。每次准备新版本只运行一次 `version:next`，再按需构建两个包。重复构建或测试同一版不改号。
 
 打开 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。预览只监听本机，由终端启动时按 `Ctrl+C` 停止。保存 `local/style.css` 后直接换样式，保留搜索、弹窗和输入。修改界面脚本、HTML 或共用插画会重新载入页面，未保存的输入可能丢失。预览服务只提供页面资源清单内的文件及更新通知，不接收书签。改动预览服务或资源清单本身需要重启服务。
 
@@ -29,7 +32,31 @@
 
 网站优先匹配内置图标。缺图时，扩展仅用 `favicon` 权限读取 Chrome 本机图标缓存。已加载旧版的浏览器需要在扩展管理页重新加载。网页预览会向对应网站请求 `/favicon.ico`，保留协议和端口，去掉书签路径、参数、锚点和来源页。若站点仅提供自定义路径的图标、证书不受信任或请求失败，网页预览仍可能显示首字。
 
-详见[技术验证记录](../_docs/20261222-公共__本地开发与技术验证记录.md)。以下步骤仅适用于原型。
+详见[技术验证记录](../_docs/20261222-公共__本地开发与技术验证记录.md)。
+
+## 独立表格联调包
+
+[普通用户的使用流程](../_docs/20261223-公共__Google同步使用流程.md)不需要以下开发准备。验证版用于首次同步及重开后只读核对，不替换本机版，不接管新标签页，也没有读取本机版书签的入口。
+
+验证版从 0.1.3 起沿用本机版全宽「我的书签」布局。按分类筛选，用 Ctrl + F 或 / 搜索书签名称、网址和分类。点书签查看完整标题和示例网址，右上角可返回同步或在设置中切换语言。验证阶段不提供编辑，不读取本机推荐记录。新表默认名为 `PageLodge - Chrome Extension Bookmarks`，云端硬盘文件说明使用英文。旧表和自行改名的表格继续按应用标记与文件标识找回。
+
+**离线体验。** 未设置 `PAGELODGE_GOOGLE_CLIENT_ID` 时，运行 `npm.cmd --prefix app/tests run build:google`，加载 `app/dist/google/`。从 Chrome 工具栏的扩展列表打开「页栈 · Google 表格验证版」，检查页面显示「离线模拟」。此时没有 Google 授权、主机或书签权限，模拟表格仅保存在此扩展的 IndexedDB。
+
+1. 点「连接 Google」，先取消一次。重新连接，取消勾选「阅读」，点「创建并同步」。预期核对 1 条。点「查看测试书签」，应只显示「工作」下的「示例资料」。示例网址仅展示，不打开外部页面。
+2. 刷新或从工具栏重新打开，确认直接显示「工作」的 1 条书签。再在地址结尾加 `?empty` 模拟空白新电脑。点「连接 Google」后应识别已有表格，点「使用已有书签」核对 1 条。该参数只在离线版生效。
+3. 回到不带参数的验证页，点「返回同步 → 返回连接页」可以主动重新演练。保留两个示例分类，核对重复 1 条、合并后 2 条。此时「查看测试书签」仍只显示原表 1 条。点「确认合并」后再次打开，数量应为 2。返回连接页不解除绑定。此包尚未实现持续同步或解绑重连。
+
+**真实联调的开发准备。** 由项目负责人亲自操作测试账号。不能使用本机版标识、真实书签或日常浏览器资料做测试。
+
+1. 在同一 Google Cloud 测试项目[启用 Google Drive API 和 Google Sheets API](https://developers.google.com/workspace/guides/enable-apis)。按[授权页面配置说明](https://developers.google.com/workspace/guides/configure-oauth-consent)准备应用资料、受众及测试用户，文件范围只选 `https://www.googleapis.com/auth/drive.file`。
+2. [创建 Chrome 扩展类型的 OAuth 客户端](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth)，扩展程序 ID 使用 `eeldgkhlaonfbbhdapngddldphhpdpfh`。对应[开发公钥](./tests/google-config.mjs)仅供联调，未向商店提交。不要填写网页客户端，不需要客户端密钥或私钥。
+3. 仅在获准联调时，把**公开客户端 ID** 作为当前终端进程的 `PAGELODGE_GOOGLE_CLIENT_ID` 再运行同一构建命令。构建只写本地文件。核对清单仅有 `identity`、上述文件范围和 `https://www.googleapis.com/*`、`https://sheets.googleapis.com/*`。仅通过 Google 的界面登录，不在聊天、代码或日志中填写密码、验证码或令牌。
+4. 先用独立 Chrome 测试配置，按一次连接、取消授权、取消创建、确认创建、重启读回的顺序验证。用另一台电脑、同一开发 ID、同一客户端和同一测试账号找回。检查文件属本人、未共享、编辑警告有效、没有重复操作。若已有表却提示新建，先取消并检查账号与权限。不要在测试表里放真实资料。
+5. 切回模拟前清除上述环境变量并重新构建、重新加载。两种模式的数据库分开。本机版始终使用原目录 `app/dist/local/`，原有实时预览也不包含联调代码。
+
+**从 0.1.1 升级。** 关闭旧验证页，到 `chrome://extensions/` 点验证版卡片上的「重新加载」，从工具栏重新打开。保留原安装和 Chrome 个人资料。已完成同步且仅有一份可辨认的旧绑定时，新版会静默核对原账号和原表，直接显示已同步的测试书签，无需再点合并。断网时用「重新检查」，账号变更或需要授权时再主动连接。若意外提示新建，请先取消。
+
+**点击后没有弹出授权窗口。** 先确认使用的是官方 Google Chrome。若地址以 `ego://` 开头且提示 A02，请换用官方 Chrome 加载验证包，无需改动 ego 的设置。关闭旧验证页，在 `chrome://extensions/` 重新加载「页栈 · Google 表格验证版」，从工具栏打开新版。核对 Chrome 当前使用的账号是否与测试用户一致。[Chrome 有时会直接使用当前账号](https://developer.chrome.com/docs/extensions/reference/api/identity#type-TokenDetails)。点一次「连接 Google」，如有错误只需反馈以 A 开头的编号。无需发送账号、完整报错或凭据。若进入预览，先核对账号，本轮只排查授权时请点「取消连接」。
 
 ## 原型体验
 

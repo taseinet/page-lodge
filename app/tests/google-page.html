@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+  <title>页栈 · Google 表格验证版</title>
+  <link rel="icon" href="brand/a.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="google-page.css">
+  <script type="module" src="google-page.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand"><img src="brand/a.svg" alt="" width="34" height="34">页栈<span>PageLodge</span></div>
+      <label id="language-picker" class="language">
+        <select id="language" aria-label="界面语言">
+          <option lang="zh-CN" value="zh-CN">简体中文</option>
+          <option lang="ja" value="ja">日本語</option>
+          <option lang="en" value="en">English</option>
+        </select>
+      </label>
+      <div class="tools" id="tools" hidden>
+        <button class="link-button" id="back">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4.5 4.5 0 0 1-.5-9A7 7 0 0 1 19 10.5a4 4 0 0 1-1 7.5h-1M9 17l2 2 4-5"/></svg>
+          <span data-ui="back"></span>
+        </button>
+        <span class="rule"></span>
+        <button class="icon" id="settings" aria-haspopup="dialog">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 2h4.8l.7 2.5 2.1 1.2 2.5-.6 2.3 4-1.8 1.9v2l1.8 1.9-2.3 4-2.5-.6-2.1 1.2-.7 2.5H9.6l-.7-2.5-2.1-1.2-2.5.6-2.3-4L3.8 13v-2L2 9.1l2.3-4 2.5.6 2.1-1.2zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="scene">
+      <div class="scenery"></div>
+      <h1 id="book-title"></h1>
+      <p id="edition"></p>
+      <label id="search" class="search" for="query" hidden>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0zM16 16l5 5"/></svg>
+        <input id="query" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="Control+F /">
+        <kbd>Ctrl + F</kbd>
+      </label>
+    </div>
+    <div id="workspace">
+      <section id="connection" class="board" aria-labelledby="mode">
+        <h2 id="mode"></h2>
+        <p id="explanation"></p>
+        <p class="account" hidden><span class="muted" data-ui="account"></span> <bdi id="account"></bdi></p>
+        <div id="review" hidden>
+          <fieldset>
+            <legend id="sheet"></legend>
+            <div id="files"></div>
+          </fieldset>
+          <fieldset id="groups">
+            <legend data-ui="groups"></legend>
+            <div class="sync-groups">
+              <label class="sync-group"><span data-ui="work"></span><input type="checkbox" value="work" checked></label>
+              <label class="sync-group"><span data-ui="read"></span><input type="checkbox" value="read" checked></label>
+            </div>
+          </fieldset>
+          <dl id="counts" aria-live="polite" aria-atomic="true" hidden>
+            <div><dt data-ui="local"></dt><dd id="local"></dd></div>
+            <div><dt data-ui="cloud"></dt><dd id="cloud"></dd></div>
+            <div><dt data-ui="duplicate"></dt><dd id="duplicate"></dd></div>
+            <div><dt data-ui="total"></dt><dd id="total"></dd></div>
+          </dl>
+          <p id="keep" data-ui="keep" hidden></p>
+        </div>
+        <p role="status" id="status"></p>
+        <div class="dialog-actions">
+          <button class="action" id="finish" data-ui="finish" hidden></button>
+          <button class="action" id="view" data-ui="view" hidden></button>
+          <button class="action" id="cancel" data-ui="cancel" hidden></button>
+          <button class="action primary" id="connect" data-ui="connect" hidden></button>
+          <button class="action primary" id="confirm" hidden disabled></button>
+        </div>
+      </section>
+      <section class="board" id="library" aria-labelledby="book-title" hidden>
+        <div class="book-tools">
+          <div class="filters" id="filters"></div>
+          <div class="sub-actions muted"><span data-ui="sample"></span><span class="rule"></span><span id="verified"></span></div>
+        </div>
+        <div id="bookmarks"></div>
+        <p class="empty" id="no-results" data-ui="noResults" role="status" hidden></p>
+      </section>
+    </div>
+  </main>
+  <template id="category">
+    <section class="chunk">
+      <div class="head">
+        <button class="title" aria-expanded="true">
+          <h2 dir="auto"></h2>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z"/></svg>
+          <span class="fold"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
+        </button>
+      </div>
+      <div class="tiles"></div>
+    </section>
+  </template>
+  <template id="bookmark">
+    <button class="tile" aria-haspopup="dialog">
+      <span class="site" aria-hidden="true"><span class="initial"></span></span>
+      <strong class="ellipsis" dir="auto"></strong>
+    </button>
+  </template>
+  <dialog id="preferences" aria-labelledby="settings-title">
+    <h2 id="settings-title" data-ui="settings"></h2>
+    <div class="setting" id="language-setting"><span data-ui="language"></span></div>
+    <p class="muted" data-ui="readOnly"></p>
+    <div class="dialog-actions"><button class="action" data-ui="close"></button></div>
+  </dialog>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <h2 id="detail-title" dir="auto"></h2>
+    <p id="detail-url" dir="ltr"></p>
+    <p class="muted" data-ui="readOnly"></p>
+    <div class="dialog-actions"><button class="action" data-ui="close"></button></div>
+  </dialog>
+</body>
+</html>

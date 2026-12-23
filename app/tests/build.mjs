@@ -3,9 +3,12 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import sourceManifest from '../local/manifest.json' with { type: 'json' };
+import { versionFields } from './version.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const output = resolve(here, '../dist/local');
+export const extensionVersion = versionFields(sourceManifest.version);
 const source = resolve(here, '../local');
 const prototype = resolve(here, '../prototype');
 const idb = join(here, 'node_modules/idb');
@@ -53,7 +56,7 @@ export async function build(destination = output) {
     if (typeof data === 'string') await copyFile(data, target);
     else await writeFile(target, data);
   }
-  await emit('manifest.json', join(source, 'manifest.json'));
+  await emit('manifest.json', Buffer.from(JSON.stringify({ ...sourceManifest, ...extensionVersion }, null, 2)));
   for (const [name, path] of assets) await emit(name, path);
   await emit('idb.LICENSE', join(idb, 'LICENSE'));
   for (const [locale, [name, description]] of Object.entries(labels)) {

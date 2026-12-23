@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 // 每个用例独占临时配置，重启 Chrome 后仍使用相同的扩展标识和本地数据库。
-async function openExtension(t, extensionPath) {
+async function openExtension(t, extensionPath, entry) {
     assert.ok(path.isAbsolute(extensionPath), '扩展目录必须使用绝对路径');
     const root = path.resolve(os.tmpdir());
     const profile = await mkdtemp(path.join(root, 'pagelodge-chrome-'));
@@ -38,8 +38,9 @@ async function openExtension(t, extensionPath) {
         const cdp = await context.browser().newBrowserCDPSession();
         const { id } = await cdp.send('Extensions.loadUnpacked', { path: extensionPath });
         const page = await context.newPage();
-        await page.goto('chrome://newtab/', { waitUntil: 'domcontentloaded' });
-        assert.equal(page.url(), 'chrome-extension://' + id + '/index.html');
+        const url = 'chrome-extension://' + id + '/' + (entry ?? 'index.html');
+        await page.goto(entry ? url : 'chrome://newtab/', { waitUntil: 'domcontentloaded' });
+        assert.equal(page.url(), url);
         return { page, context, restart };
     }
 

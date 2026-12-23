@@ -1,0 +1,41 @@
+.wrap,dialog{overflow-wrap:anywhere}
+/* 仅连接与确认页收窄。书签页沿用本机版横幅、面板与卡片网格。 */
+body:not(.bookmarks-only) .wrap{max-width:800px}
+body:not(.bookmarks-only) .scenery{background-size:auto 100%;background-position:80% center}
+:root:not([data-theme="dark"]) body:not(.bookmarks-only) .scene:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#e3f1ec 2%,#e3f1ecdb 40%,transparent 94%)}
+.scene p{max-width:65%}
+:lang(ja) #book-title{word-break:keep-all}
+#explanation,#keep{margin-top:8px}
+.account,fieldset,#status:not(:empty){margin-top:16px}
+fieldset{border:0;padding:0;margin-inline:0;min-width:0}
+legend{font-weight:600;margin-bottom:8px;padding:0}
+.sync-group{padding-block:8px}
+#files input{accent-color:var(--main)}
+#files small{color:var(--muted)}
+#counts{margin:0;padding:12px;background:var(--tint);border-radius:var(--radius-control)}
+#counts div{display:flex;gap:12px;justify-content:space-between}
+#counts div:last-child{margin-top:6px;font-weight:600}
+dd{margin:0;font-variant-numeric:tabular-nums}
+.action{min-width:0;max-width:100%}
+#view:not(.primary){margin-right:auto;color:var(--main)}
+#library .sub-actions{max-width:100%;min-height:34px;flex-wrap:wrap}
+#library .chunk:nth-child(1 of :not([hidden])){margin-top:0}
+#library .title[aria-expanded="false"] .fold{opacity:1;transform:rotate(-90deg)}
+/* 测试书签均为 example.invalid，使用与本机版相同的域名占位色。 */
+#library .tile{
+  --tone:#a98c67;
+  --paint:radial-gradient(ellipse 55% 135%,color-mix(in srgb,var(--tone) 10%,var(--tile-base)),color-mix(in srgb,var(--tone) 4.5%,var(--tile-base)));
+  gap:12px;padding:0 13px;text-align:left;color:#233437;font-size:13.5px
+}
+#library .tile strong{font-weight:600}
+[data-theme="dark"] #library .tile{color:var(--ink)}
+#detail-url{margin:12px 0}
+@media(max-width:1180px){
+  #library .tile{padding:0 10px;gap:9px}
+}
+@media(max-width:680px){
+  .scene p{max-width:90%}
+  #library .tile{font-size:13px}
+  #library .sub-actions .rule{display:none}
+  #library .sub-actions{column-gap:12px;min-height:36px}
+}

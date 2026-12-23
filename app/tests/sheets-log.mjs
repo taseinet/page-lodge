@@ -1,9 +1,9 @@
-// Google 表格追加试验。每端独立保留一份核对依据，只使用调用方提供的模拟请求。
+// Google 表格追加试验。每端独立保留一份核对依据，请求由调用方提供。
 // 假设各端读到相同的追加顺序。这里验证传输，不处理冲突决策或确认本地任务已完成。
-import { isDeepStrictEqual } from 'node:util';
-
-const header = ['操作标识', '对象标识', '字段', '变更前后值'];
+export const header = ['操作标识', '对象标识', '字段', '变更前后值'];
 const identifier = value => typeof value === 'string' && /^[\p{L}\p{N}_-]+$/u.test(value);
+// 只比对来自 JSON 的字符串数组及其行序，供 Node 与扩展后台共用。
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function valid(field, value) {
   if (field === 'order') {
@@ -14,8 +14,16 @@ function valid(field, value) {
   return field === 'url' && ['https:', 'http:'].includes(URL.parse(value)?.protocol);
 }
 
+function validChange(field, before, after) {
+  if (before !== null) return valid(field, before) && valid(field, after);
+  if (field === 'group') return valid('title', after);
+  if (!Array.isArray(after) || after.length !== 2) return false;
+  if (field === 'book') return valid('title', after[0]) && valid('url', after[1]);
+  return field === 'entry' && after.every(identifier);
+}
+
 function encode({ id, key, field, before, after }) {
-  if (!identifier(id) || !identifier(key) || !valid(field, before) || !valid(field, after)) {
+  if (!identifier(id) || !identifier(key) || !validChange(field, before, after)) {
     throw new Error('操作内容无效');
   }
   // 仅选取试验需要的共享字段。字符串封装在数组里，公式样式的标题也按纯文本处理。
@@ -27,12 +35,12 @@ function decode(row) {
   const [id, key, field, text] = row;
   const [before, after] = JSON.parse(text);
   const operation = { id, key, field, before, after };
-  if (!isDeepStrictEqual(encode(operation), row)) throw new Error('操作格式异常');
+  if (!equal(encode(operation), row)) throw new Error('操作格式异常');
   return operation;
 }
 
 // 同一份本地状态串行调用。普通失败保留原操作供下次核对，异常暂停时仅允许主动复查。
-export async function probeLog(request, state, pending = [], recheck = false) {
+export async function probeLog(request, state, pending = [], recheck = false, verify = () => {}) {
   const { spreadsheetId } = state;
   if (state.paused && !recheck) throw new Error('同步已暂停');
   if (typeof spreadsheetId !== 'string' || !/^[\w-]+$/.test(spreadsheetId)) throw new Error('表格标识无效');
@@ -56,8 +64,8 @@ export async function probeLog(request, state, pending = [], recheck = false) {
     const result = await send('?majorDimension=ROWS&valueRenderOption=FORMULA', { method: 'GET' });
     const rows = result?.values;
     if (result?.majorDimension !== 'ROWS' || !/^Operations!A1:D\d+$/.test(result.range)
-        || !Array.isArray(rows) || !isDeepStrictEqual(rows[0], header)) pause('工作表或表头异常');
-    if (!isDeepStrictEqual(rows.slice(0, known.length), known)) pause('已核对的操作缺失、变动或移位');
+        || !Array.isArray(rows) || !equal(rows[0], header)) pause('工作表或表头异常');
+    if (!equal(rows.slice(0, known.length), known)) pause('已核对的操作缺失、变动或移位');
     const seen = new Map();
     for (const row of rows.slice(1)) {
       try {
@@ -66,13 +74,14 @@ export async function probeLog(request, state, pending = [], recheck = false) {
         pause('无法识别操作内容');
       }
       const id = row[0];
-      if (seen.has(id) && !isDeepStrictEqual(seen.get(id), row)) pause('相同操作标识对应不同内容');
+      if (seen.has(id) && !equal(seen.get(id), row)) pause('相同操作标识对应不同内容');
       if (!seen.has(id)) seen.set(id, row);
     }
     // 写后读取可能断网或发现异常。下一次核对（含用户主动复查）仍须找到已回执的那批操作。
     for (const row of state.awaiting?.appended ?? []) {
-      if (!isDeepStrictEqual(seen.get(row[0]), row)) pause('未能核实已追加的操作');
+      if (!equal(seen.get(row[0]), row)) pause('未能核实已追加的操作');
     }
+    verify([...seen.values()].map(decode), rows);
     return { rows, seen };
   }
 
@@ -81,7 +90,7 @@ export async function probeLog(request, state, pending = [], recheck = false) {
   for (const row of batch) {
     const id = row[0];
     const previous = seen.get(id) ?? missing.get(id);
-    if (previous && !isDeepStrictEqual(previous, row)) pause('待发送操作标识冲突');
+    if (previous && !equal(previous, row)) pause('待发送操作标识冲突');
     if (!previous) missing.set(id, row);
   }
   if (missing.size) {

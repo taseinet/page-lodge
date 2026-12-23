@@ -1,6 +1,8 @@
 /* 按原画 1440 × 194 的坐标对齐。只有动效准备好后才隐藏对应的静态图形。 */
 .scenery[data-motion=lake]{background-image:url(lake.svg#swallows)}
 .scenery[data-motion=row]{background-image:url(lake.svg#moored)}
+[data-theme=dark] .scenery[data-motion=lake]{background-image:url(lake.svg#night-swallows)}
+[data-theme=dark] .scenery[data-motion=row]{background-image:url(lake.svg#night-moored)}
 .breeze{position:absolute;right:0;top:0;height:100%;aspect-ratio:1440/194;pointer-events:none}
 @media(max-width:1020px){.breeze{left:80%;right:auto;transform:translateX(-80%)}}
 @media(max-width:680px){.breeze{left:83%;transform:translateX(-83%)}}
@@ -73,6 +75,13 @@
 .skiff .eddy{top:60.4%;left:90%;width:33%;height:11%;margin:-2.5% 0 0 -16.5%;animation:dip 4.8s ease-out -1s 6 both}
 .skiff .oar{transform-origin:50px -9px;animation:stroke 4.8s ease-in-out 6}
 .skiff .owner{transform-origin:51px -2px;animation:lean 4.8s ease-in-out 6}
+/* 只改变动效层的配色和灯火，切换外观时行船进度不变。 */
+[data-theme=dark] .skiff{--lamp:inline}
+[data-theme=dark] .flock i{color:#102630}
+[data-theme=dark] .flock i:nth-child(n+4){display:none}
+[data-theme=dark] .glints{background:#a4cfda;box-shadow:63px -12px #badadf,-47px 10px #8db6bf,92px 6px #cfdfdd,-14px 3px #619ea5,106px 4px #6da6a8}
+[data-theme=dark] .glints.east{background:#fbd7a0;box-shadow:71px -9px #ffd5a8,-29px 8px #b3ccd1,131px 3px #f1c392,68px -6px #568592,109px 8px #6697a0}
+[data-theme=dark] .eddy{border-color:#d3e4e580;border-top-color:transparent}
 /* 窄窗下让船从搜索框下方经过，不挪动标题、搜索框或原画。 */
 @media(max-width:940px){
   .skiff{

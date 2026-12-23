@@ -318,8 +318,15 @@ dialog select{max-width:100%;text-overflow:ellipsis}
 [data-theme="dark"] .site svg{background:#e8f2ef;border-radius:5px;padding:2px}
 [data-theme="dark"] .scene{background:#293f3d}
 [data-theme="dark"] .brand img{filter:brightness(0) invert(1)}
-[data-theme="dark"] .scenery{filter:brightness(.67) contrast(1.15) saturate(.85) hue-rotate(15deg)}
-[data-theme="dark"] .scene:before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,#203a38ed,#203c39aa 33%,#143c422b 74%);pointer-events:none}
+[data-theme="dark"] .scenery{background-image:url(lake.svg#night)}
+[data-theme="dark"] .scene:before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,#1e3535f5,#1e3535a6 25%,#152d3136 46%,transparent 62%);pointer-events:none}
+@media(max-width:810px){
+  [data-theme="dark"] .scene:before{background:linear-gradient(90deg,#172f31d9,#192d3255 50%,transparent 82%)}
+}
+@media(max-width:540px){
+  /* 月亮进入长标题下方时，压低文字背后的亮度。 */
+  [data-theme="dark"] .scene:before{background:linear-gradient(90deg,#172f31d9,#192d32a6 min(205px,65%),transparent 94%)}
+}
 [data-theme="dark"] .scene>:not(.scenery){position:relative}
 [data-theme="dark"] :is(#book-title,#clock,#date){color:#eaf8f4}
 [data-theme="dark"] .search{background:#172826ed;color:var(--muted);border-color:#ffffff29}

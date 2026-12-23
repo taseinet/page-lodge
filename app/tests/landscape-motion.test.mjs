@@ -14,7 +14,7 @@ async function waitMotion(page, mode, timeout = 1500) {
   }, mode, { timeout });
 }
 
-test('水乡插画默认静态，三语切换动效、关闭再开启和重载均保留本机选择', async t => {
+test('水乡插画默认静态，三档动效随外观切换，三语设置、插画开关和重载保留选择', async t => {
   const { page, context } = await openExtension(t, output);
   page.setDefaultTimeout(6000);
   const settings = page.locator('#tools [data-do=settings]');
@@ -22,6 +22,12 @@ test('水乡插画默认静态，三语切换动效、关闭再开启和重载�
   const scene = page.locator('.scenery');
   const landscape = dialog.locator('[name=landscape]');
   const option = value => dialog.locator(`input[type=radio][name=motion][value="${value}"]`);
+  const theme = value => dialog.locator(`[name=theme][value="${value}"]`).check();
+  async function checkScene(color, expected) {
+    await page.locator(`html[data-theme="${color}"]`).waitFor();
+    const image = await scene.evaluate(el => getComputedStyle(el).backgroundImage);
+    assert.equal(image.match(/lake\.svg(?:#[\w-]+)?/)?.[0], expected, color + ' 横幅插画');
+  }
   const saved = () => page.evaluate(() => localStorage.getItem('pagelodge.local.motion'));
 
   await page.setViewportSize({ width: 320, height: 640 });
@@ -44,13 +50,33 @@ test('水乡插画默认静态，三语切换动效、关闭再开启和重载�
   context.on('request', r => { if (r.url().includes('/lake-motion.')) requested.push(r.url()); });
   await page.reload();
   await settings.click();
+  // 手动指定外观时，即使系统切换到相反的明暗，静态插画也应保持所选外观。
+  await theme('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkScene('light', 'lake.svg');
+  await theme('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await checkScene('dark', 'lake.svg#night');
+  await theme('system');
+  await checkScene('light', 'lake.svg');
   assert.equal(requested.length, 0, '静态模式不应加载动效资源');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const mode of ['lake', 'row']) {
+  for (const [mode, fragment] of [['lake', 'swallows'], ['row', 'moored']]) {
     await option(mode).check();
     await waitMotion(page, mode);
     assert.equal(await saved(), mode);
+    const route = mode === 'row' && await scene.locator('.skiff').evaluateHandle(boat => boat.getAnimations()[0]);
+    const start = route && await route.evaluate(async a => { await a.ready; return a.startTime; });
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await checkScene(colorScheme, 'lake.svg#' + (colorScheme === 'dark' ? 'night-' : '') + fragment);
+      if (route) {
+        assert.ok(await route.evaluate((a, time) => a === document.querySelector('.skiff').getAnimations()[0] &&
+          a.playState === 'running' && a.startTime === time, start), '切换昼夜应延续原航程');
+      }
+    }
+    if (route) await route.dispose();
   }
   await landscape.uncheck();
   await scene.waitFor({ state: 'hidden' });
@@ -82,7 +108,8 @@ test('水乡插画默认静态，三语切换动效、关闭再开启和重载�
     };
   });
   assert.deepEqual(crossing, { loops: false, inArch: true, receding: true, clipped: true, hidden: true, ongoing: true });
-  await dialog.locator('[name=theme][value=dark]').check();
+  await theme('dark');
+  await checkScene('dark', 'lake.svg#night-moored');
   await page.keyboard.press('Escape');
   await page.locator('#query').fill('example');
   assert.equal(await scene.locator('.skiff').isVisible(), false, '切换外观或搜索不会重放行船');

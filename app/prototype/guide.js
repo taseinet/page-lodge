@@ -1,9 +1,9 @@
 (() => {
     const {t, register} = window.PageLodgeI18n;
     register({
-        '江南水乡风格以松绿为主色，搭配浅青底的《江南春晓，燕过石桥》横幅。': [
-            '江南の水郷をイメージした配色です。松葉色を基調に、淡い青緑のバナー「江南の春の夜明け、石橋を渡るツバメ」を合わせました。',
-            'Inspired by the water towns of Jiangnan, the design pairs pine green with a pale teal banner, “Spring Dawn in Jiangnan, Swallows over the Stone Bridge”.'
+        '松绿是页栈的主色。浅色外观显示《江南春晓，燕过石桥》，深色外观显示《月下归舟》。': [
+            '松葉色を基調に、ライトモードでは「江南の春の夜明け、石橋を渡るツバメ」、ダークモードでは「月明かりに帰る舟」を表示します。',
+            'PageLodge pairs pine green with two views of Jiangnan. Light mode shows “Swallows over the Stone Bridge at Dawn” and dark mode shows “Homeward by Moonlight”.'
         ],
         '查看三案对比图': ['3案の比較画像を見る（中国語）', 'Compare all three designs (in Chinese)'],
         '品牌标志': ['ブランドロゴ', 'Brand logo'],
@@ -170,7 +170,7 @@
             <div class="guide-head">
                 <div>
                     <h1>${text('设计规范')}</h1>
-                    <p>${text('江南水乡风格以松绿为主色，搭配浅青底的《江南春晓，燕过石桥》横幅。')}</p>
+                    <p>${text('松绿是页栈的主色。浅色外观显示《江南春晓，燕过石桥》，深色外观显示《月下归舟》。')}</p>
                     <p>${text('首版采用全宽书签布局。时钟、待办和便签仅作后续设计参考。')}</p>
                 </div>
                 <a href="brand/标志方案.png" target="_blank" rel="noopener">${text('查看三案对比图')} <span aria-hidden="true">↗</span></a>

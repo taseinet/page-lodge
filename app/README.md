@@ -2,6 +2,8 @@
 
 `local/` 是统一新标签页的源码，`tests/` 提供预览、打包、自动测试和测量脚本。[本地交互原型](./prototype/index.html)保留原来的演示内容，单独用于设计评审。
 
+开发第二个组件时再引入组件管理。届时先验证[书签版原地升级](../_docs/20261224-公共__组件化与老用户无感升级.md#兼容与验收)，保留现有扩展标识、书签数据与同步状态。当前安装、原型和构建流程保持不变。
+
 ## 本地开发版与实时预览
 
 使用 Node.js 26、npm 和本机 Google Chrome。以下命令从仓库根目录运行，首次安装或锁文件变化时先执行 `npm --prefix app/tests ci`。Windows 上如受 PowerShell 脚本执行策略限制，使用 `npm.cmd`。
@@ -39,6 +41,8 @@ https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
 26.12.23.15 起，统一扩展在[构建时](./tests/build.mjs)为工具栏按钮复用四种尺寸的品牌图标和三语扩展名称。点击时由[后台](./local/google-background.js)在当前窗口新开前台标签页，直达同一个 `index.html`，保留原标签。无需 `tabs` 或 `activeTab` 权限。无后台的离线测试包和网页预览不注册此按钮。
 
 页面先读 IndexedDB。扩展使用 `favicon` 读取本机图标、`identity` 打开 Google 授权页、`alarms` 在启用同步后安排后台核对。`storage` 只用于 [chrome.storage.session](https://developer.chrome.com/docs/extensions/reference/api/storage) 暂存短期访问令牌及其有效期等信息。本机模式不请求 Google 授权或启动定时同步。
+
+两种模式都依赖 IndexedDB。当前版本保存分类遇到配额不足时会保留输入，但只显示通用失败提示。验证时须核对事务结果，不能只看浏览器估算余量。详见[本机容量与配额不足](../_docs/20261222-公共__本地开发与技术验证记录.md#本机容量与配额不足)。
 
 用户主动连接或重新授权时，后台通过 [launchWebAuthFlow](https://developer.chrome.com/docs/extensions/reference/api/identity#method-launchWebAuthFlow) 打开 Google 网页，只请求 `drive.file`。无需自建服务器。Drive 和 Sheets 请求由后台发往 `www.googleapis.com` 和 `sheets.googleapis.com`。后台休眠后可复用有效授权。令牌剩余有效期不超过 60 秒、浏览器重启、扩展重新加载或更新后，后台暂停同步，等待用户重新授权，不自动续期。选错账号时保留原绑定和本机修改，可再次选择原账号。
 

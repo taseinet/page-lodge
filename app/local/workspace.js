@@ -870,7 +870,7 @@ document.addEventListener('click',e=>{
       });
       break;
     case 'undo':undo(id);break;
-    case 'filter':filter=cards.selectFilter(id);render();break;
+    case 'filter':filter=cards.selectFilter(id);render();cards.showFilterStart();break;
     case 'fold':
       if(term){toast(t('清空搜索后即可折叠分类'));break}
       if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);

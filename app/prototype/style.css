@@ -243,7 +243,12 @@ body.compact{--tile-height:42px;--tile-gap:9px}
 .bookmarks-only .search{width:min(408px,100%)}
 .bookmarks-only .top{height:66px;align-items:center;padding-top:0}
 .bookmarks-only .scene{height:clamp(152px,12.5vw,192px);min-height:148px}
-.bookmarks-only .filters{gap:5px}
+.bookmarks-only .book-tools{position:sticky;top:0;z-index:1;background:var(--paper);padding:10px 8px;margin:-10px -8px 10px;container-type:scroll-state}
+@container scroll-state(stuck: top){
+  .bookmarks-only .book-tools::after{content:"";position:absolute;inset:auto 8px 0;height:1px;background:var(--line)}
+}
+.bookmarks-only .book-tools .filters{gap:5px;max-height:clamp(36px,24dvh,144px);overflow-y:auto;scrollbar-width:thin}
+.bookmarks-only .filter:focus-visible{outline-offset:-3px}
 .bookmarks-only .filter{padding-inline:11px}
 .bookmarks-only .chunk .title{flex:0 1 auto}
 .bookmarks-only .sub-actions{flex:none}

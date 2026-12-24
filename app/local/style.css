@@ -79,9 +79,16 @@ kbd{font:13px var(--font-ui);border-radius:5px;background:#f8faf9;border:1px sol
 .sync-connection button{margin-top:10px}
 .board,.chunk{min-width:0}
 .board{border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--paper);box-shadow:var(--shadow-panel);padding:21px 24px 24px}
-.book-tools{display:flex;gap:12px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:20px}
+/* 吸顶时用面板底色遮住经过的书签，内外间距相抵，保留页首布局。 */
+.book-tools{display:flex;gap:12px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  position:sticky;top:0;z-index:1;background:var(--paper);padding:10px 8px;margin:-10px -8px 10px;container-type:scroll-state}
+@container scroll-state(stuck: top){
+  .book-tools::after{content:"";position:absolute;inset:auto 8px 0;height:1px;background:var(--line)}
+}
 .book-tools .sub-actions{margin-left:auto}
-.filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;max-width:100%}
+.filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;max-width:100%;
+  max-height:clamp(36px,24dvh,144px);overflow-y:auto;scrollbar-width:thin}
+.filter:focus-visible{outline-offset:-3px}
 .filter{font-size:13px;padding:6px 11px;border-radius:var(--radius-control);color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .filter:hover,.filter.active{color:var(--main);background:var(--tint)}
 .filter.active{font-weight:600}

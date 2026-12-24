@@ -924,7 +924,7 @@ document.addEventListener('click',e=>{
         change(()=>{db=linkBookmarks(seed());collapsed.clear();setView(future?'home':'books')},t('已恢复示例数据'),true);
       },t('确认恢复'));break;
     case 'undo':undo?.();break;
-    case 'filter':filter=future?id:cards.selectFilter(id);render();break;
+    case 'filter':filter=future?id:cards.selectFilter(id);render();if(!future)cards.showFilterStart();break;
     case 'taskFilter':taskFilter=id;render();break;
     case 'fold':
       if(term){toast(t('清空搜索后即可折叠分类'));break}

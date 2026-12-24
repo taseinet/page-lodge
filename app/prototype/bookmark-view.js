@@ -33,6 +33,30 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     return id;
   }
 
+  // 吸顶后切换分类，从列表开头看起。保留未滚到分类栏时的页面位置。
+  function showFilterStart() {
+    const tools = area.querySelector('.book-tools');
+    tools.querySelector('.active').focus({ preventScroll: true });
+    const bar = tools.getBoundingClientRect();
+    if (bar.top > 0) return;
+    const first = tools.nextElementSibling.getBoundingClientRect();
+    window.scrollBy(0, first.top - bar.bottom - parseFloat(getComputedStyle(tools).marginBottom));
+  }
+
+  // 换行或重新绘制后，保持选中的分类可见，只滚动筛选区。
+  const filtersSize = new ResizeObserver(([{ target: filters }]) => {
+    if (filters.scrollHeight > filters.clientHeight) {
+      filters.querySelector('.active')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+    }
+  });
+  // 浏览器会把吸顶栏背后的控件视为可见，反向按 Tab 时补足遮挡的距离。
+  area.addEventListener('focusin', ({ target }) => {
+    if (!key || !target.matches(':focus-visible') || !target.closest('.chunk')) return;
+    const bar = area.querySelector('.book-tools').getBoundingClientRect();
+    const gap = target.getBoundingClientRect().top - bar.bottom - 8;
+    if (gap < 0) window.scrollBy(0, gap);
+  });
+
   const swatch={
     'mail.google.com':['#df4444','#479961'],
     'drive.google.com':['#3884de','#1f9b67'],
@@ -223,7 +247,11 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
   }
   function rendered() {
     loadIcons?.(area);
-    if (key) showRecommendations();
+    if (!key) return;
+    showRecommendations();
+    filtersSize.disconnect();
+    const filters = area.querySelector('.book-tools .filters');
+    if (filters) filtersSize.observe(filters);
   }
-  return { lastFilter, selectFilter, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
+  return { lastFilter, selectFilter, showFilterStart, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
 };

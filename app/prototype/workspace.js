@@ -202,7 +202,7 @@ const cards = window.createBookmarkView({
     ['deleteBook','trash',t('删除书签')]
   ],
   key: future ? '' : KEY, area, books: () => db.books, searching: () => !!term,
-  groupsFor, selectedGroup: () => filter, web, esc, button, icon, toast
+  groupsFor, displayGroups, selectedGroup: () => filter, web, esc, button, icon, toast
 });
 const { tile, showMenu } = cards;
 window.sampleBookmark = cards.sampleBookmark;

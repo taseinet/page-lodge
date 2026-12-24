@@ -39,6 +39,56 @@ const state = page => page.evaluate(async () => {
   return data;
 });
 
+test('E15 收藏小窗相对触发右键的窗口居中，保留左侧和上方副屏的负坐标', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-collect-position-'));
+  await instrument(tmp.path);
+  const screens = '{1920x1080}{-1600,0 1600x900}{0,-900 1600x900}';
+  const { page, context } = await openExtension(t, tmp.path, 'index.html', screens);
+  context.setDefaultTimeout(6500);
+  await page.locator('.book-tools').waitFor();
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const first = await page.evaluate(async () => {
+    const { id } = await chrome.windows.getCurrent();
+    return chrome.windows.update(id, { left: 82, top: 64, width: 1100, height: 820 });
+  });
+  const [other, second] = await Promise.all([
+    context.waitForEvent('page'),
+    page.evaluate(() => chrome.windows.create({
+      url: 'about:blank', left: -1470, top: 42, width: 1237, height: 777, focused: true
+    }))
+  ]);
+  const open = async windowId => {
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      worker.evaluate(windowId => globalThis.collect({
+        menuItemId: 'pagelodge-collect', pageUrl: 'https://example.invalid/test'
+      }, { windowId }), windowId)
+    ]);
+    await url(popup).waitFor();
+    return popup;
+  };
+  const check = async parent => {
+    const popup = await open(parent.id);
+    const actual = await popup.evaluate(() => chrome.windows.getCurrent());
+    assert.equal(actual.type, 'popup');
+    assert.deepEqual([actual.width, actual.height], [500, 570]);
+    assert.ok(Math.abs(actual.left + actual.width / 2 - parent.left - parent.width / 2) <= 0.5);
+    assert.ok(Math.abs(actual.top + actual.height / 2 - parent.top - parent.height / 2) <= 0.5);
+    await popup.close();
+  };
+  assert.ok(second.left < 0);
+  await check(first);
+  await check(second);
+  const above = await page.evaluate(id => chrome.windows.update(id,
+    { left: 96, top: -842, width: 1100, height: 750 }), second.id);
+  assert.ok(above.top < 0);
+  await check(above);
+  await other.close();
+  const fallback = await open(second.id);
+  assert.equal(await url(fallback).inputValue(), 'https://example.invalid/test');
+  await dismiss(fallback, () => fallback.locator('dialog .dialog-actions [data-do=close]').click());
+});
+
 test('E15 网页右键仅带入网址，三语菜单，取消和过期不写入，同时打开各自保存', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-collect-'));
   await instrument(tmp.path);

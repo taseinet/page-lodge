@@ -174,7 +174,7 @@ const cards = window.createBookmarkView({
     ['deleteBook','trash',t('删除书签')]
   ],
   key: 'pagelodge.local', area, books: () => db.books, searching: () => !!term,
-  groupsFor, selectedGroup: () => filter, web, esc, button, icon, toast, loadIcons
+  groupsFor, displayGroups, selectedGroup: () => filter, web, esc, button, icon, toast, loadIcons
 });
 const { tile, showMenu } = cards;
 filter = cards.lastFilter();

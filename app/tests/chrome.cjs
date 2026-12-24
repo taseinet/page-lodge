@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 // 每个用例独占临时配置，重启 Chrome 后仍使用相同的扩展标识和本地数据库。
-async function openExtension(t, extensionPath, entry) {
+async function openExtension(t, extensionPath, entry, screenInfo) {
     assert.ok(path.isAbsolute(extensionPath), '扩展目录必须使用绝对路径');
     const root = path.resolve(os.tmpdir());
     const profile = await mkdtemp(path.join(root, 'pagelodge-chrome-'));
@@ -26,8 +26,10 @@ async function openExtension(t, extensionPath, entry) {
         await context?.close();
         context = await chromium.launchPersistentContext(profile, {
             channel: 'chrome', headless: true, offline: true,
+            // 测量原生窗口时关闭固定视口，避免 Playwright 强制改变小窗尺寸。
+            viewport: screenInfo ? null : undefined,
             ignoreDefaultArgs: ['--disable-extensions'],
-            args: ['--enable-unsafe-extension-debugging'],
+            args: ['--enable-unsafe-extension-debugging', ...(screenInfo ? ['--screen-info=' + screenInfo] : [])],
         });
         context.on('weberror', event => errors.push(event.error().message));
         context.on('request', request => {

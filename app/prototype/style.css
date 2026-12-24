@@ -183,6 +183,16 @@ dialog .field input[readonly]{background:var(--wash);color:var(--muted)}
 dialog .muted{line-height:1.8}
 dialog p{overflow-wrap:anywhere}
 dialog .notice{background:#f3f8f6;padding:12px;border-radius:var(--radius-control);color:#506f66;font-size:13px;margin:14px 0}
+dialog .notice.related{margin:9px 0;padding:8px 12px}
+.related>div,.related li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px}
+.related strong{overflow-wrap:anywhere}
+.related button,.related a{color:var(--main);font-weight:500}
+.related button{flex:none;padding:2px 0}
+.related a{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--sub)}
+.related :is(button,a):hover{text-decoration:underline;text-underline-offset:3px}
+.related a:focus-visible{outline-offset:-2px}
+.related ul{list-style:none;max-height:clamp(78px,26dvh,180px);overflow:auto;margin:2px 0 0;padding:0}
+.related li span{max-width:45%;color:var(--muted);font-size:12px}
 .swatches{display:flex;gap:10px;margin-top:15px}
 .swatches label{cursor:pointer;width:29px;height:29px;border:1px solid #33494017;display:block;background:var(--note);border-radius:50%}
 .swatches input{opacity:0;position:absolute}

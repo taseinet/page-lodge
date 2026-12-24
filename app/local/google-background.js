@@ -62,15 +62,31 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const title = menuTitles[changes.menuLanguage.newValue] ?? menuTitles['zh-CN'];
   chrome.contextMenus.update(collectMenu, { title });
 });
-chrome.contextMenus.onClicked.addListener(async info => {
+// 按触发右键的窗口定位，保留左侧或上方副屏的负坐标。窗口已关闭时沿用浏览器默认位置。
+async function collectionBounds(windowId) {
+  const size = { width: 500, height: 570 };
+  if (!Number.isInteger(windowId) || windowId < 0) return size;
+  const source = await chrome.windows.get(windowId).catch(() => null);
+  if (!source || source.state === 'minimized') return size;
+  const { left, top, width, height } = source;
+  if (![left, top, width, height].every(Number.isInteger) || width <= 0 || height <= 0) return size;
+  return {
+    ...size,
+    left: left + Math.round((width - size.width) / 2),
+    top: top + Math.round((height - size.height) / 2)
+  };
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== collectMenu || !/^https?:\/\//i.test(info.pageUrl)) return;
   const url = web(info.pageUrl);
   if (!url) return;
+  const bounds = await collectionBounds(tab?.windowId);
   const target = page + '?collect=' + crypto.randomUUID();
   drafts.set(target, url);
   setTimeout(() => drafts.delete(target), 30000);
   try {
-    await chrome.windows.create({ url: target, type: 'popup', focused: true, width: 500, height: 570 });
+    await chrome.windows.create({ url: target, type: 'popup', focused: true, ...bounds });
   } catch {
     // 某些环境禁止弹窗，仍给用户一个手动确认的入口。
     try { await chrome.tabs.create({ url: target, active: true }); }

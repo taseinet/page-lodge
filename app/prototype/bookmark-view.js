@@ -21,14 +21,82 @@ window.bookmarkPaint = function (main, accent) {
 };
 
 // 原型与本地版共用书签横条。分类选择与点击次数单独保存在本机，不写入书签副本。
-window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
+window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, displayGroups, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
   const { t } = window.PageLodgeI18n;
   window.PageLodgeI18n.register({
     '已收藏「{0}」，所在分类为{1}。': ['「{0}」はすでに{1}に保存されています。','“{0}” is already saved in {1}. '],
     '选择其他分类可添加副本，沿用原名称。': ['別のカテゴリにも同じ名前で追加できます。','Choose another category to add a copy with the same name.'],
+    '该域名下有 {0} 条相关书签': ['関連ブックマーク（{0} 件）','Related bookmarks ({0})'],
+    '查看全部': ['すべて表示','Show all'],
+    '收起': ['折りたたむ','Show less'],
+    '在新标签页打开': ['新しいタブで開く','Open in a new tab'],
     '查找分类': ['カテゴリを検索', 'Find a category'],
     '没有匹配的分类': ['一致するカテゴリがありません', 'No matching categories']
   });
+
+  // 只在添加表单首次需要时建立索引。多个分类中的同一书签只列一次。
+  function bookmarksByHost() {
+    const byHost = new Map(), byId = new Map();
+    const library = books();
+    for (const group of displayGroups()) {
+      for (const { bookId } of group.items) {
+        let row = byId.get(bookId);
+        if (!row) {
+          const book = library[bookId];
+          const url = web(book.url);
+          if (!url) continue;
+          const { hostname, pathname } = new URL(url);
+          row = { url, pathname, title: book.title, categories: [] };
+          byId.set(bookId, row);
+          if (!byHost.has(hostname)) byHost.set(hostname, []);
+          byHost.get(hostname).push(row);
+        }
+        row.categories.push(group.name);
+      }
+    }
+    return byHost;
+  }
+
+  function relatedNotice(hint) {
+    const panel = document.createElement('div');
+    panel.className = 'notice related';
+    panel.hidden = true;
+    panel.innerHTML = `<div><strong role="status" id="related-summary"></strong>
+      <button type="button" aria-controls="related-books"></button></div>
+      <ul id="related-books" aria-labelledby="related-summary"></ul>`;
+    hint.before(panel);
+    const summary = panel.querySelector('strong'), toggle = panel.querySelector('button');
+    const list = panel.querySelector('ul');
+    let index, matches = [], previous;
+    function render(expanded) {
+      toggle.hidden = matches.length <= 3;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? t('收起') : t('查看全部');
+      list.innerHTML = (expanded ? matches : matches.slice(0, 3)).map(row => {
+        const names = esc(row.categories.join(t('、')));
+        return `<li><a class="ellipsis" target="_blank" rel="noopener noreferrer" href="${esc(row.url)}"
+          title="${esc(row.title)} · ${esc(row.url)}" aria-description="${t('在新标签页打开')}">${esc(row.title)}</a>
+          <span class="ellipsis" title="${names}">${names}</span></li>`;
+      }).join('');
+      list.scrollTop = 0;
+    }
+    toggle.onclick = () => render(toggle.getAttribute('aria-expanded') !== 'true');
+    return address => {
+      // 匹配时保留 www 等完整主机名。仅参数、锚点不同的同路径页面不列入提醒。
+      const parsed = address && new URL(address);
+      const key = parsed && parsed.hostname + parsed.pathname;
+      if (key === previous) return;
+      previous = key;
+      if (parsed) index ??= bookmarksByHost();
+      const rows = parsed && index.get(parsed.hostname);
+      matches = rows ? rows.filter(row => row.pathname !== parsed.pathname) : [];
+      panel.hidden = !matches.length;
+      summary.textContent = matches.length ? t('该域名下有 {0} 条相关书签', matches.length) : '';
+      if (matches.length) render(false);
+      else list.replaceChildren();
+    };
+  }
+
   // 输入和粘贴都沿用保存时的网址规则。切回新网址时恢复尚未提交的名称。
   function watchBookmarkUrl(form, item, index, categoryNames, domain) {
     const { url, title, group } = form.elements;
@@ -37,8 +105,9 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     hint.className = 'notice duplicate';
     hint.id = 'duplicate-hint';
     hint.setAttribute('role', 'status');
-    url.setAttribute('aria-describedby', hint.id);
     url.parentElement.after(hint);
+    const related = item ? null : relatedNotice(hint);
+    url.setAttribute('aria-describedby', item ? hint.id : 'duplicate-hint related-summary');
     const submit = form.querySelector('[type=submit]');
     let draft, existingGroups = [];
     function updateDestination() {
@@ -51,6 +120,7 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
       title.placeholder = address ? domain(address) : t('留空时使用网站域名');
       hint.hidden = !duplicate;
       hint.textContent = '';
+      related?.(duplicate ? '' : address);
       existingGroups = [];
       if (duplicate) {
         const used = groupsFor(book.id);

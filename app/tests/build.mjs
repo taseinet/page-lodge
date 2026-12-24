@@ -76,7 +76,7 @@ export async function build(destination = output, client) {
   const resources = new Map(assets);
   if (client) {
     Object.assign(manifest, {
-      permissions: ['favicon', 'identity', 'alarms', 'storage'],
+      permissions: ['favicon', 'identity', 'alarms', 'storage', 'contextMenus'],
       host_permissions: ['https://www.googleapis.com/*', 'https://sheets.googleapis.com/*'],
       action: { default_icon: manifest.icons, default_title: manifest.name },
       background: { service_worker: 'google-background.js', type: 'module' },

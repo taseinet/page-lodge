@@ -172,8 +172,9 @@ dialog .head{margin-bottom:17px}
 #dialog .empty-trash{margin-right:auto;gap:6px;color:white;background:#b3443c;border-color:#b3443c}
 #dialog .empty-trash:enabled:hover{background:#99362f;border-color:#99362f}
 .dialog-actions .left{margin-right:auto;padding:0}
-dialog label.field{display:block;font-size:13px;font-weight:600}
-.field+.field,.field+.inline-check{margin-top:15px}
+dialog label.field,dialog .field>label{display:block;font-size:13px;font-weight:600}
+.field+.field,.duplicate[hidden]+.field,.field+.inline-check{margin-top:15px}
+dialog .field input[readonly]{background:var(--wash);color:var(--muted)}
 .field input,.field textarea,.field select,.text-input{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}
 .field textarea{resize:vertical;min-height:122px}
 .field :is(input,textarea,select):focus,.text-input:focus{border-color:var(--sub);box-shadow:0 0 0 3px var(--tint)}

@@ -18,6 +18,8 @@
   let motion=read(prefix+'motion',motions,'still');
   const media=matchMedia('(prefers-color-scheme: dark)');
   const root=document.documentElement;
+  // 收藏小窗在首帧就隐藏书签页，避免等待模块和本机库时闪过主界面。
+  if(location.search.startsWith('?collect=') && globalThis.chrome?.contextMenus)root.classList.add('collecting');
   function apply(){
     root.lang=locale;
     root.dataset.theme=theme==='system'?(media.matches?'dark':'light'):theme;
@@ -38,6 +40,7 @@
   }
   window.PageLodgeI18n={
     get locale(){return locale},get theme(){return theme},languageNames,register,setPreference,
+    savedLanguage:()=>read(prefix+'language',languages,'zh-CN'),
     get motion(){return motion},
     onMotionChange(update){
       window.addEventListener('storage',event=>{
@@ -154,6 +157,8 @@
     "待整理": ["未整理","Unsorted"],
     "右键或按 Shift + F10 管理书签": ["右クリックまたは Shift + F10 でブックマークを管理","Right-click or press Shift + F10 to manage this bookmark"],
     "添加书签": ["ブックマークを追加","Add bookmark"],
+    "收藏到页栈": ["PageLodge に保存","Save to PageLodge"],
+    "未能取得网页地址，请回到原网页重新收藏。": ["URLを取得できませんでした。元のページからもう一度保存してください。","Couldn’t get the URL. Return to the original page and try again."],
     "拖动标题调整分类顺序": ["ドラッグしてカテゴリを並べ替え","Drag to reorder categories"],
     "添加到此分类": ["このカテゴリに追加","Add to this category"],
     "管理分类": ["カテゴリを管理","Manage category"],

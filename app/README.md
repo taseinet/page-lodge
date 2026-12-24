@@ -40,7 +40,9 @@ https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
 
 26.12.23.15 起，统一扩展在[构建时](./tests/build.mjs)为工具栏按钮复用四种尺寸的品牌图标和三语扩展名称。点击时由[后台](./local/google-background.js)在当前窗口新开前台标签页，直达同一个 `index.html`，保留原标签。无需 `tabs` 或 `activeTab` 权限。无后台的离线测试包和网页预览不注册此按钮。
 
-页面先读 IndexedDB。扩展使用 `favicon` 读取本机图标、`identity` 打开 Google 授权页、`alarms` 在启用同步后安排后台核对。`storage` 只用于 [chrome.storage.session](https://developer.chrome.com/docs/extensions/reference/api/storage) 暂存短期访问令牌及其有效期等信息。本机模式不请求 Google 授权或启动定时同步。
+网页右键「收藏到页栈」只在统一扩展注册，新增 `contextMenus` 权限。后台用 `pageUrl` 取得用户主动收藏的 HTTP 或 HTTPS 网址，不读取标题和正文。网址暂存在后台内存中，由对应的小窗领取一次。窗口地址只带一次性标识，无法开窗时改用新标签。用户确认后按页内添加流程保存。原生菜单点击、模拟回调和小窗保存需分别核对。
+
+页面先读 IndexedDB。扩展使用 `favicon` 读取本机图标、`identity` 打开 Google 授权页、`alarms` 在启用同步后安排后台核对。`storage` 用于在 [chrome.storage.session](https://developer.chrome.com/docs/extensions/reference/api/storage) 暂存短期访问令牌及其有效期等信息，并在 `chrome.storage.local` 保存右键菜单语言。本机模式不请求 Google 授权或启动定时同步。
 
 两种模式都依赖 IndexedDB。当前版本保存分类遇到配额不足时会保留输入，但只显示通用失败提示。验证时须核对事务结果，不能只看浏览器估算余量。详见[本机容量与配额不足](../_docs/20261222-公共__本地开发与技术验证记录.md#本机容量与配额不足)。
 
@@ -55,6 +57,10 @@ https://eeldgkhlaonfbbhdapngddldphhpdpfh.chromiumapp.org/callback
 26.12.23.8 自动合并能确定的修改，只在需要选择时提示[处理同步冲突](../_docs/20261223-公共__Google同步使用流程.md#处理同步冲突)。可先批量选择再逐项调整，含删除时需另行确认。稍后可从「设置 → 同步」继续。确认前整批暂停，本机仍可编辑。详见[同步设计](../_docs/20261222-公共__连接与同步设计.md)和[存储说明](../_docs/20261222-公共__数据边界与表结构.md)。
 
 网页预览、扩展和原型均可在页内按 `Ctrl + F` 聚焦搜索框并选中原关键词，也可单按 `/`。书签页会接管 `Ctrl + F`，按 `Esc` 清空搜索。焦点还在 Chrome 地址栏时，页面收不到快捷键。
+
+[书签视图](./prototype/bookmark-view.js)共用多关键词筛选、网址查重和分类查找。切换分类保留关键词，选「全部」可跨分类查找。添加或编辑书签时，若有多个分类，可先输入分类名的一部分，再按向下键或回车移动到下拉框。分类查找无结果时不能保存。
+
+「设置 → 导出书签 HTML」通过[书签文件脚本](./prototype/import.js)在本机生成 UTF-8 文件。按当前本机显示顺序写入各分类的全部正常入口，包含未勾选同步的分类，不受搜索和折叠影响。导出不需要 `bookmarks` 或 `downloads` 权限。原生导入与页栈导入分别按 [I04](../_docs/20261222-公共__第一期验收标准.md#chrome-书签-html-导入与导出4-项)验证。
 
 26.12.24.1 起，扩展、网页预览和默认原型的分类栏与两个添加按钮一起吸顶。滚动定位由 CSS 处理，分类切换与键盘焦点避让见[书签视图](./prototype/bookmark-view.js)和[长列表测试](./tests/bookmark-visibility.test.mjs)。
 

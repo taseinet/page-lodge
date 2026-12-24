@@ -23,7 +23,7 @@ test('统一交付包的权限、资源和真实后台启动，工具栏打开�
   const manifest = await page.evaluate(() => chrome.runtime.getManifest());
   assert.equal(new URL(page.url()).hostname, extensionId);
   assert.equal(manifest.version, extensionVersion.version);
-  assert.deepEqual(manifest.permissions.sort(), ['alarms','favicon','identity','storage']);
+  assert.deepEqual(manifest.permissions.sort(), ['alarms','contextMenus','favicon','identity','storage']);
   assert.deepEqual(manifest.host_permissions, ['https://www.googleapis.com/*','https://sheets.googleapis.com/*']);
   assert.equal(manifest.oauth2, undefined);
   assert.equal(await readFile(join(tmp.path, 'google-client.js'), 'utf8'), 'export const clientId = "' + client + '";\n');
@@ -80,6 +80,50 @@ async function buildMock(path) {
     };
   ` + source);
 }
+
+test('E15 关闭书签页后，快捷收藏取消不上传，保存后按选定范围同步', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-collect-sync-'));
+  await buildMock(tmp.path);
+  const bg = join(tmp.path, 'google-background.js');
+  const source = await readFile(bg, 'utf8');
+  await writeFile(bg, source.replace('chrome.contextMenus.onClicked.addListener(',
+    'chrome.contextMenus.onClicked.addListener(globalThis.collect = '));
+  const { page, context } = await openExtension(t, tmp.path);
+  context.setDefaultTimeout(7000);
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  for (const name of ['云端', '本地']) {
+    await page.locator('.book-tools [data-do=category]').click();
+    await page.locator('dialog [name=title]').fill(name);
+    await page.locator('dialog button[type=submit]').click();
+    await page.locator('dialog').waitFor({ state: 'hidden' });
+  }
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await page.locator('#sync-summary').waitFor();
+  await page.locator('dialog .sync-group').filter({ hasText: '本地' }).locator('input').uncheck();
+  await page.locator('dialog button[type=submit]').click();
+  await page.locator('#tools [data-do=syncOptions]').filter({ hasText: '已同步' }).waitFor();
+  await page.goto('chrome://extensions/');
+  const writes = () => worker.evaluate(() => provider.calls.filter(item => item.method === 'POST').length);
+  const before = await writes();
+  for (const name of ['取消', '本地', '云端']) {
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      worker.evaluate(() => globalThis.collect({ menuItemId: 'pagelodge-collect', pageUrl: 'https://example.invalid/test' }))
+    ]);
+    const title = popup.locator('dialog [name=title]');
+    if (name !== '云端') await title.fill('临时收藏');
+    else assert.equal(await title.inputValue(), '临时收藏');
+    assert.equal(await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'preview' })), undefined);
+    if (name !== '取消') await popup.locator('dialog [name=group]').selectOption({ label: name });
+    assert.equal(await writes(), before);
+    await Promise.all([popup.waitForEvent('close'), name === '取消'
+      ? popup.locator('dialog .dialog-actions [data-do=close]').click() : popup.locator('dialog button[type=submit]').click()]);
+  }
+  for (let i = 0; i < 100 && await writes() === before; i++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await writes(), before + 1);
+  assert.equal(await worker.evaluate(() => globalThis.grants), 1);
+});
 
 test('首次建表三语提示实际目录，目录已共享时拒绝写入并保留重试入口', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-folders-'));

@@ -1,6 +1,9 @@
 (() => {
 const { t, register } = window.PageLodgeI18n;
 register({
+    '导出书签 HTML': ['ブックマークを HTML に書き出す', 'Export bookmarks as HTML'],
+    '还没有可导出的书签。': ['書き出せるブックマークがありません。', 'There are no bookmarks to export.'],
+    '未能生成书签文件，请重试。': ['ブックマークのファイルを作成できませんでした。もう一度お試しください。', 'Could not create the bookmarks file. Try again.'],
     '导入书签': ['ブックマークをインポート', 'Import bookmarks'],
     '选择 Chrome 导出的书签 HTML 文件。按原文件夹路径归类，无法归类的书签放入“{0}”。文件只在本机读取，不会上传或改动浏览器书签。': [
         'Chrome からエクスポートした HTML ファイルを選択してください。元のフォルダのパスで分類し、分類できないものは「{0}」に入れます。ファイルはこの端末だけで読み込み、アップロードしません。ブラウザのブックマークは変更されません。',
@@ -24,6 +27,39 @@ register({
     '重新选择文件': ['ファイルを選び直す', 'Choose another file'],
     '读取失败，请重新选择书签文件。': ['読み込みに失敗しました。ブックマークのファイルを選び直してください。', 'Could not read the file. Choose your bookmark file again.']
 });
+
+// 按本机显示顺序逐个写入分类入口。分类名中的斜杠是原文，不拆成子目录。
+window.exportBookmarks = function ({ groups, entries, bookOf, esc, invalid }) {
+    if (!groups.some(g => g.items.length)) return invalid(t('还没有可导出的书签。'));
+    try {
+        const lines = [
+            '<!DOCTYPE NETSCAPE-Bookmark-file-1>',
+            '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+            '<TITLE>PageLodge</TITLE>',
+            '<H1>PageLodge</H1>',
+            '<DL><p>'
+        ];
+        for (const g of groups) {
+            lines.push(`    <DT><H3>${esc(g.name)}</H3>`, '    <DL><p>');
+            for (const entry of entries(g)) {
+                const { url, title } = bookOf(entry);
+                if (!/^https?:\/\//i.test(url)) return invalid(t('未能生成书签文件，请重试。'));
+                lines.push(`        <DT><A HREF="${esc(url)}">${esc(title)}</A>`);
+            }
+            lines.push('    </DL><p>');
+        }
+        lines.push('</DL><p>', '');
+        const link = document.createElement('a');
+        link.download = 'PageLodge-Bookmarks.html';
+        link.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/html;charset=utf-8' }));
+        // 让浏览器先接管下载，再释放临时网址。
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        link.click();
+        return true;
+    } catch {
+        return invalid(t('未能生成书签文件，请重试。'));
+    }
+};
 
 // 在未挂载的模板里读取导出内容，避免执行脚本或请求图片。只返回纯文本和网址。
 window.parseBookmarkHTML = function (text, unfiledName = t('待整理')) {

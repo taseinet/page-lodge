@@ -143,6 +143,9 @@ dialog{color:var(--ink);width:min(458px,94%);border:0;background:var(--paper);bo
 dialog[open]{animation:rise .16s ease-out}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 dialog::backdrop{background:#16363353;backdrop-filter:blur(3px)}
+.collecting :is(header,main){display:none}
+.collecting dialog{width:min(458px,100%);max-width:100%;max-height:100dvh;padding-block:16px;box-shadow:none}
+.collecting dialog::backdrop{background:var(--wash);backdrop-filter:none}
 body:has(dialog[open]){overflow:hidden}
 dialog .head{margin-bottom:17px}
 .dialog-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px;align-items:center;justify-content:flex-end}
@@ -158,8 +161,9 @@ dialog .head{margin-bottom:17px}
 .trash-empty{text-align:center;padding:34px 0 16px}
 #dialog .empty-trash{margin-right:auto;gap:6px;color:white;background:#b3443c;border-color:#b3443c}
 #dialog .empty-trash:enabled:hover{background:#99362f;border-color:#99362f}
-dialog label.field{display:block;font-size:13px;font-weight:600}
-.field+.field{margin-top:15px}
+dialog label.field,dialog .field>label{display:block;font-size:13px;font-weight:600}
+.field+.field,.duplicate[hidden]+.field{margin-top:15px}
+dialog .field input[readonly]{background:var(--wash);color:var(--muted)}
 .field input,.field select{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}
 .field :is(input,select):focus{border-color:var(--sub);box-shadow:0 0 0 3px var(--tint)}
 dialog .muted{line-height:1.8}

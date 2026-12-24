@@ -11,6 +11,8 @@ const i18n=window.PageLodgeI18n;
 const {t}=i18n;
 const $ = selector => document.querySelector(selector);
 const area = $('#workspace'), dialog = $('#dialog'), menu = $('#menu'), query = $('#query');
+const collecting = document.documentElement.classList.contains('collecting');
+if (collecting) document.title = t('收藏到页栈');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
 const paths = {
   spark:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9zM19 2v6m-3-3h6m-2 12v4m-2-2h4',
@@ -55,6 +57,10 @@ function toast(text) {
 
 function unavailable() {
   db = null;
+  if (collecting && !dialog.open) {
+    modal(t('收藏到页栈'), '<p role="alert">' + t('无法读取本机书签，请重新加载页面。') + '</p>');
+    return;
+  }
   clearTimeout(expiryTimer);
   document.querySelectorAll('.deletion').forEach(el => el.remove());
   menu.hidden = true;
@@ -101,13 +107,14 @@ async function refresh() {
 }
 
 function requestRefresh() {
+  if (collecting) return;
   refreshNeeded = true;
   refresh();
 }
 
 channel.onmessage = requestRefresh;
 window.addEventListener('pageshow', event => { if (event.persisted) requestRefresh(); });
-dialog.addEventListener('close', requestRefresh);
+dialog.addEventListener('close', collecting ? () => window.close() : requestRefresh);
 dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 
 class InputError extends Error {}
@@ -140,6 +147,12 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false, p
     dialog.inert = false;
     refresh();
   }
+  if (collecting) {
+    channel.postMessage(db.revision);
+    flushChanges();
+    dialog.close();
+    return true;
+  }
   if (!keepOpen && dialog.open) dialog.close();
   if (reveal !== undefined) {
     clearSearch();
@@ -154,7 +167,6 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false, p
   return true;
 }
 
-const match = (...values)=>values.join(' ').toLocaleLowerCase().includes(term);
 const domain = url=>new URL(url).hostname.replace(/^www\./,'');
 const cards = window.createBookmarkView({
   menu, bookmarkMenuItems: () => !saving && [
@@ -176,6 +188,7 @@ const bookActions = ()=>`<div class="sub-actions">
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
 function bookList(){
   const groups=displayGroups();
+  const match=cards.matcher(term);
   const showing=groups.filter(g=>!filter||g.id===filter).map(g=>({...g,items:entries(db,g).filter(entry=>{
     if(!term)return true;
     const b=bookOf(entry);
@@ -304,15 +317,16 @@ function addCopy(id){
     },t('添加副本'));
 }
 const categoryNames=groups=>groups.map(g=>i18n.locale==='en'?'“'+g.name+'”':'「'+g.name+'」').join(t('、'));
-function editBook(id,category){
+function editBook(id,category,pageUrl=''){
   const source = id && owner(db, id), entry = id && entryById(id);
   const item=entry&&bookOf(entry);
   const linked=item?groupsFor(item.id):[];
   const destination = db.groups.length ? categories(t('所属分类'), source?.id || category || filter)
     : field(t('分类名称'), 'firstGroup', '', t('例如 资料查阅'));
-  const form=modal(item?t('编辑书签'):t('添加书签'),
+  const form=modal(collecting?t('收藏到页栈'):item?t('编辑书签'):t('添加书签'),
     (linked.length>1?`<p class="notice">${t('{0}共用名称和网址。',esc(categoryNames(linked)))}${t('更换分类只移动当前入口。')}</p>`:'')+
-    field(t('网址'),'url',item?.url,t('例如 example.com'),true)+field(t('名称'),'title',item?.title,t('留空时使用网站域名'))+
+    field(t('网址'),'url',item?.url ?? pageUrl,t('例如 example.com'),!collecting)+
+    field(t('名称'),'title',item?.title,t('留空时使用网站域名'),collecting)+
     destination, data => {
       const url=web(data.get('url'));
       if(!url)return invalid(t('请填写有效的网页地址，支持 HTTP 和 HTTPS。'));
@@ -345,8 +359,9 @@ function editBook(id,category){
         }
       }, message, { latest: !item, reveal: destId });
     });
-  const {url,title}=form.elements;
-  url.oninput=()=>{title.placeholder=web(url.value)?domain(web(url.value)):t('留空时使用网站域名')};
+  cards.enableGroupSearch(form);
+  cards.watchBookmarkUrl(form,item,byUrl(db),categoryNames,domain);
+  if (collecting && form.elements.title.readOnly) form.elements.group.focus();
 }
 function editCategory(id){
   const g = group(db, id);
@@ -410,6 +425,7 @@ function settings(){
     `<fieldset class="appearance motion" aria-label="${t('插画动效')}" ${db.landscape?'':'hidden'}><div>${motion}</div></fieldset>`+
     toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
+    settingRow('export','file',t('导出书签 HTML'))+
     settingRow('trash','trash',t('回收站')));
   form.onchange = async ({ target }) => {
     if (target.name === 'landscape' || target.name === 'compact') {
@@ -422,6 +438,7 @@ function settings(){
     const saved=i18n.setPreference(target.name,target.value);
     if(target.name==='motion')renderLandscape();
     if(target.name==='language'){
+      if(saved && !offline) updateMenuLanguage();
       render();
       settings();
       dialog.querySelector('[name=language]').focus();
@@ -889,6 +906,10 @@ document.addEventListener('click',e=>{
     case 'moveDown':moveCategory(id,1);break;
     case 'deleteCategory':removeCategory(id);break;
     case 'import':importBooks();break;
+    case 'export':
+      if (window.exportBookmarks({ groups: displayGroups(), entries: g => entries(db, g), bookOf, esc, invalid })) dialog.close();
+      else dialog.querySelector('.error').scrollIntoView({ block: 'nearest' });
+      break;
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;
     case 'copyBook':addCopy(id);break;
@@ -977,9 +998,17 @@ area.addEventListener('drop',e=>{
 });
 area.addEventListener('dragend', endDrag);
 
-$('#lens').innerHTML = icon('search');
-try {
-  library = await openLibrary({ unavailable });
+// 后台无法读取页面的 localStorage。只镜像语言，更新旧版安装时沿用此前的选择。
+async function updateMenuLanguage() {
+  try {
+    const { menuLanguage } = await chrome.storage.local.get('menuLanguage');
+    const saved = i18n.savedLanguage();
+    if (menuLanguage !== saved) await chrome.storage.local.set({ menuLanguage: saved });
+  } catch { /* 书签页仍沿用本机保存的语言，下次打开时重试。 */ }
+}
+
+async function startWorkspace() {
+  $('#lens').innerHTML = icon('search');
   try {
     const key = 'pagelodge.local.welcome';
     if (!localStorage.getItem(key)) {
@@ -989,6 +1018,7 @@ try {
   } catch { /* 仍可从同步设置打开连接流程。 */ }
   refreshNeeded = true;
   await refresh();
+  if (!offline) updateMenuLanguage();
   if (db?.trash?.length && db.lastTrashCheck !== new Date().toDateString()) {
     // 首屏绘制后再清理，不占用新标签页的首次读取。
     requestAnimationFrame(() => setTimeout(async () => {
@@ -1003,6 +1033,22 @@ try {
       }
     }, 0));
   }
+}
+
+async function startCollection() {
+  const url = await service.send('collect').catch(() => null);
+  if (!url) {
+    modal(t('收藏到页栈'), '<p role="alert">' + t('未能取得网页地址，请回到原网页重新收藏。') + '</p>');
+    return;
+  }
+  db = await library.read();
+  editBook(null, filter, url);
+}
+
+try {
+  library = await openLibrary({ unavailable });
+  if (collecting) await startCollection();
+  else await startWorkspace();
 } catch {
   unavailable();
 } finally {

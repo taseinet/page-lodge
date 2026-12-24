@@ -212,7 +212,9 @@ const bookActions = ()=>`<div class="sub-actions">
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
 function bookList(full){
   const groups=displayGroups();
+  const match=cards.matcher(term);
   const showing=groups.filter(g=>!full||!filter||g.id===filter).map(g=>({...g,items:(usesLocalOrder(g)?localEntries(g):g.items).filter(entry=>{
+    if(!term)return true;
     const b=bookOf(entry);
     return match(b.title,b.url,g.name);
   })})).filter(g=>g.items.length||!term);
@@ -368,8 +370,8 @@ function editBook(id,category){
         collapsed.delete(dest.id);
       },item?t('书签已更新'):existing?t('已添加副本，沿用原书签名称'):t('书签已添加'),true);
     });
-  const {url,title}=form.elements;
-  url.onblur=()=>{if(!title.value.trim()&&web(url.value))title.value=domain(web(url.value))};
+  cards.enableGroupSearch(form);
+  cards.watchBookmarkUrl(form,item,booksByUrl(),categoryNames,domain);
 }
 function editCategory(id){
   const g=group(id);
@@ -496,6 +498,7 @@ function settings(){
      <fieldset class="appearance"><legend>${t('外观')}</legend><div>${appearance}</div></fieldset>`+
     toggle('landscape',t('显示江南水乡插画'),db.landscape)+toggle('compact',t('紧凑书签'),db.compact)+
     settingRow('syncOptions','cloud',t('同步'))+settingRow('import','import',t('导入 Chrome 书签'))+
+    settingRow('export','file',t('导出书签 HTML'))+
     settingRow('trash','trash',t('回收站'))+
     settingRow('view','guide',t('设计规范'),'guide')+settingRow('sync','computer',t('同步演示'))+
     settingRow('reset','undo',t('恢复示例数据'))+`<p class="notice">${future?t('这是本地原型，书签、待办和便签仅保存在此浏览器。请使用测试数据。'):t('这是本地原型，书签仅保存在此浏览器。请使用测试数据。')}</p>`);
@@ -944,6 +947,10 @@ document.addEventListener('click',e=>{
     case 'moveDown':moveCategory(id,1);break;
     case 'deleteCategory':removeCategory(id);break;
     case 'import':importBooks();break;
+    case 'export':
+      if (window.exportBookmarks({ groups: displayGroups(), entries: g => usesLocalOrder(g) ? localEntries(g) : g.items, bookOf, esc, invalid })) dialog.close();
+      else dialog.querySelector('.error').scrollIntoView({ block: 'nearest' });
+      break;
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;
     case 'copyBook':addCopy(id);break;

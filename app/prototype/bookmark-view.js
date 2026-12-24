@@ -23,6 +23,109 @@ window.bookmarkPaint = function (main, accent) {
 // 原型与本地版共用书签横条。分类选择与点击次数单独保存在本机，不写入书签副本。
 window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
   const { t } = window.PageLodgeI18n;
+  window.PageLodgeI18n.register({
+    '已收藏「{0}」，所在分类为{1}。': ['「{0}」はすでに{1}に保存されています。','“{0}” is already saved in {1}. '],
+    '选择其他分类可添加副本，沿用原名称。': ['別のカテゴリにも同じ名前で追加できます。','Choose another category to add a copy with the same name.'],
+    '查找分类': ['カテゴリを検索', 'Find a category'],
+    '没有匹配的分类': ['一致するカテゴリがありません', 'No matching categories']
+  });
+  // 输入和粘贴都沿用保存时的网址规则。切回新网址时恢复尚未提交的名称。
+  function watchBookmarkUrl(form, item, index, categoryNames, domain) {
+    const { url, title, group } = form.elements;
+    const groupCount = group?.options.length ?? 0;
+    const hint = document.createElement('p');
+    hint.className = 'notice duplicate';
+    hint.id = 'duplicate-hint';
+    hint.setAttribute('role', 'status');
+    url.setAttribute('aria-describedby', hint.id);
+    url.parentElement.after(hint);
+    const submit = form.querySelector('[type=submit]');
+    let draft, existingGroups = [];
+    function updateDestination() {
+      submit.disabled = existingGroups.some(g => g.id === group.value);
+    }
+    function check() {
+      const address = web(url.value);
+      const book = index.get(address);
+      const duplicate = book && book !== item;
+      title.placeholder = address ? domain(address) : t('留空时使用网站域名');
+      hint.hidden = !duplicate;
+      hint.textContent = '';
+      existingGroups = [];
+      if (duplicate) {
+        const used = groupsFor(book.id);
+        hint.textContent = t('已收藏「{0}」，所在分类为{1}。', book.title, categoryNames(used));
+        if (!item) {
+          existingGroups = used;
+          hint.textContent += used.length < groupCount
+            ? t('选择其他分类可添加副本，沿用原名称。') : t('所有分类都已有这个网址');
+          if (!title.readOnly) draft = title.value;
+          title.readOnly = true;
+          title.value = book.title;
+        }
+      } else if (title.readOnly) {
+        title.readOnly = false;
+        title.value = draft;
+      }
+      submit.textContent = title.readOnly ? t('添加副本') : t('保存');
+      updateDestination();
+    }
+    url.addEventListener('input', check);
+    group?.addEventListener('change', updateDestination);
+    form.addEventListener('input', updateDestination);
+    check();
+  }
+  // 每轮筛选只分词一次。每个词都要在同一个书签入口的名称、网址或分类中出现。
+  function matcher(query) {
+    const words = query.trim().toLocaleLowerCase().split(/\s+/);
+    return (...values) => {
+      const text = values.join(' ').toLocaleLowerCase();
+      return words.every(word => text.includes(word));
+    };
+  }
+
+  function enableGroupSearch(form) {
+    const select = form.elements.group;
+    if (!select || select.options.length < 2) return;
+    const options = Array.from(select.options);
+    let chosen = select.value;
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.autocomplete = 'off';
+    input.placeholder = t('查找分类');
+    input.setAttribute('aria-label', input.placeholder);
+    const label = select.parentElement;
+    label.htmlFor = select.id = 'bookmark-group';
+    input.setAttribute('aria-controls', select.id);
+    const field = document.createElement('div');
+    field.className = 'field';
+    label.before(field);
+    field.append(label, input, select);
+
+    // 保留原生下拉框和明确选过的分类。清空筛选后不把临时的首个结果当作用户选择。
+    select.addEventListener('change', () => { chosen = select.value; });
+    input.oninput = () => {
+      const match = matcher(input.value);
+      const found = options.filter(option => match(option.textContent));
+      const error = found.length ? '' : t('没有匹配的分类');
+      input.setCustomValidity(error);
+      select.disabled = !found.length;
+      select.replaceChildren(...(found.length ? found : [new Option(error, '')]));
+      select.value = found.find(option => option.value === chosen)?.value ?? found[0]?.value ?? '';
+    };
+    input.onkeydown = event => {
+      if (event.isComposing) return;
+      if (event.key === 'Escape' && input.value) {
+        event.preventDefault();
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (event.key === 'ArrowDown' || event.key === 'Enter') {
+        event.preventDefault();
+        if (!select.disabled) select.focus();
+      }
+    };
+  }
+
   const filterKey = key + '.filter', countsKey = key + '.clicks';
   function lastFilter() {
     try { return localStorage.getItem(filterKey) || ''; } catch { return ''; }
@@ -253,5 +356,5 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     const filters = area.querySelector('.book-tools .filters');
     if (filters) filtersSize.observe(filters);
   }
-  return { lastFilter, selectFilter, showFilterStart, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
+  return { matcher, enableGroupSearch, watchBookmarkUrl, lastFilter, selectFilter, showFilterStart, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
 };

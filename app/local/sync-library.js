@@ -2,6 +2,22 @@
 import { byUrl, checkLibrary, emptyLibrary, participates, refreshOrders } from './bookmarks.js';
 import { planFirstMerge, sharedBook } from './first-merge.mjs';
 
+// 未认识的字段只从该表已核对的记录取得，绝不从本机对象、网址或名称推断。
+// 仅在同一标识恢复时查找删除前的字段，不把已删除记录带入共享副本。
+export function retainExtensions(shared, source, removed) {
+  if (!source.extensions && !removed?.size) return;
+  function keep(kind, id) {
+    const prior = removed?.get(id);
+    const fields = source.extensions?.[id] ?? (prior?.kind === kind ? prior.fields : undefined);
+    if (fields) (shared.extensions ??= {})[id] = { ...fields };
+  }
+  for (const id of Object.keys(shared.books)) keep('book', id);
+  for (const g of shared.groups) {
+    keep('group', g.id);
+    for (const entry of g.items) keep('entry', entry.id);
+  }
+}
+
 // 保留未参与同步的分类位置，只替换参与同步的顺序。新增分类放在末尾。
 function replaceGroups(original, selected, replacements) {
   let index = 0;
@@ -13,6 +29,7 @@ export function firstSync(local, cloud, noteChoices) {
   const plan = planFirstMerge(local, cloud, noteChoices);
   if (plan.noteConflicts) return plan;
   const { counts, merged: shared, addedNotes } = plan;
+  retainExtensions(shared, cloud);
   const library = structuredClone(local);
   const { groups, books } = structuredClone(shared);
   const names = new Map(groups.map(g => [g.name, g]));
@@ -103,6 +120,7 @@ export function nextSync(local, cloud, previousGroupIds) {
     }
   }
   shared.books = books;
+  retainExtensions(shared, cloud);
   checkLibrary(shared);
   return shared;
 }

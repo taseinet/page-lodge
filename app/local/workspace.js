@@ -521,6 +521,7 @@ function syncError(error) {
     A15: '此浏览器不支持 Google 网页授权。书签仍可在本机使用。'
   };
   const messages = {
+    upgrade: '请更新页栈后再同步。此版本无法读取新的数据格式，本机修改已保留。',
     accountChanged: '请选择原来用于同步的 Google 账号。本机修改已保留。',
     authorization: authorization[reason] ?? 'Google 授权未完成，请重试。',
     network: '连接中断，请检查网络后重试。',
@@ -611,7 +612,9 @@ query.addEventListener('blur', checkReview);
 function conflictRows(conflicts) {
   const fields = { title: t('书签名称'), url: t('网址'), note: t('书签备注'), group: t('分类名称'),
     entry: t('所属分类'), delete: t('删除与修改') };
-  return conflicts.map(({ kind, label, url, local, remote, returning }, index) => {
+  return conflicts.map(({ kind, label, url, local, remote, returning, target }, index) => {
+    const heading = target === 'group' ? t('删除分类与修改冲突') :
+      target === 'entry' ? t('移除分类入口与修改冲突') : fields[kind];
     function option(side, name, value) {
       const remove = kind === 'delete' && value === null;
       const action = kind !== 'delete' ? '' : remove ? t('确认删除') : t('保留修改');
@@ -622,7 +625,7 @@ function conflictRows(conflicts) {
       </label>`;
     }
     return `<fieldset class="conflict-item" data-kind="${esc(kind)}">
-      <legend><strong>${index + 1}. ${fields[kind]}</strong> <bdi>${esc(label)}</bdi>
+      <legend><strong>${index + 1}. ${heading}</strong> <bdi>${esc(label)}</bdi>
         ${url ? `<small dir="ltr">${esc(url)}</small>` : ''}
         ${returning ? `<small class="danger">${t('另一台电脑把这条书签加入了同步分类。选「本机」会上传暂停期间的修改。')}</small>` : ''}
       </legend>
@@ -669,7 +672,8 @@ function reviewConflicts(automatic = false) {
     progress.textContent = t('已选 {0} / {1}', count, conflicts.length);
     if (reset) confirm.checked = false;
     confirm.parentElement.hidden = !removed;
-    confirm.nextElementSibling.textContent = t('确认删除 {0} 条书签及其全部分类入口', removed);
+    confirm.nextElementSibling.textContent = conflicts.some(item => item.target) ?
+      t('确认删除所选的 {0} 项', removed) : t('确认删除 {0} 条书签及其全部分类入口', removed);
     submit.disabled = count !== conflicts.length || (removed > 0 && !confirm.checked);
   }
   function chooseAll(side) {

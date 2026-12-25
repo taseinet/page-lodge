@@ -81,6 +81,103 @@ async function buildMock(path) {
   ` + source);
 }
 
+test('原地升级后重新核对旧版暂停的原表，授权前不写入，异常未解除时继续保护本机修改', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-upgrade-'));
+  await buildMock(tmp.path);
+  const path = join(tmp.path, 'manifest.json');
+  const current = await readFile(path, 'utf8');
+  await writeFile(path, JSON.stringify({ ...JSON.parse(current), version: '26.12.24.4' }));
+  let { page, context, restart } = await openExtension(t, tmp.path);
+  context.setDefaultTimeout(7000);
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  let worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const state = () => page.locator('#tools [data-do=syncOptions]');
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await page.locator('#sync-summary').waitFor();
+  await page.locator('dialog button[type=submit]').click();
+  await state().filter({ hasText: '已同步' }).waitFor();
+  // 临时包仅改变清单版本。让模拟表头不完整，产生与旧版不识别新字段相同的暂停状态。
+  const table = await worker.evaluate(() => {
+    const saved = structuredClone(provider.files[0]);
+    provider.files[0].rows[0].pop();
+    return saved;
+  });
+  await page.locator('.book-tools [data-do=category]').click();
+  await page.locator('dialog [name=title]').fill('本机待上传');
+  await page.locator('dialog button[type=submit]').click();
+  await state().filter({ hasText: '已暂停' }).waitFor();
+  await state().click();
+  await page.getByText(/无法核对原表/).waitFor();
+
+  await writeFile(path, current);
+  ({ page, context } = await restart());
+  context.setDefaultTimeout(7000);
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await page.waitForFunction(async () => {
+    const { openLibrary } = await import('./storage.js');
+    const library = await openLibrary();
+    try { return (await library.read()).google.issue === 'authorization'; }
+    finally { library.close(); }
+  });
+  await state().click();
+  await page.locator('dialog [data-do=reauthorize]').waitFor();
+  assert.deepEqual(await worker.evaluate(() => [grants, provider.calls.length]), [0, 0]);
+  await worker.evaluate(file => {
+    file.rows[0].pop();
+    provider.files.push(file);
+  }, table);
+  await page.locator('dialog [data-do=reauthorize]').click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await state().click();
+  await page.getByText(/无法核对原表/).waitFor();
+  assert.equal(await worker.evaluate(() => provider.calls.some(c => c.method !== 'GET')), false);
+  await worker.evaluate(file => { provider.files[0] = file; }, table);
+  await page.locator('dialog [data-do=manualSync]').click();
+  await state().filter({ hasText: '已同步' }).waitFor();
+  const [saved] = await worker.evaluate(() => provider.files);
+  assert.equal(saved.id, table.id);
+  assert.equal(saved.rows.length, 2);
+  assert.match(saved.rows[1][3], /本机待上传/);
+});
+
+test('跨版本遇到不支持的表格式，三语提示更新并保留本机修改', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-format-'));
+  await buildMock(tmp.path);
+  const { page, context } = await openExtension(t, tmp.path, 'index.html');
+  context.setDefaultTimeout(7000);
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await page.locator('#sync-summary').waitFor();
+  await page.locator('dialog button[type=submit]').click();
+  const state = page.locator('#tools [data-do=syncOptions]');
+  await state.filter({ hasText: '已同步' }).waitFor();
+  await worker.evaluate(() => {
+    provider.files[0].appProperties.version = '2';
+    provider.calls.length = 0;
+  });
+  await state.click();
+  await page.locator('dialog [data-do=manualSync]').click();
+  await state.filter({ hasText: '已暂停' }).waitFor();
+  for (const [language, text] of [['zh-CN', /请更新页栈.*本机修改已保留/],
+    ['ja', /PageLodge を更新.*端末に保存/], ['en', /Update PageLodge.*saved on this device/]]) {
+    await page.locator('#tools [data-do=settings]').click();
+    await page.locator('dialog [name=language]').selectOption(language);
+    await page.locator('dialog [data-do=syncOptions]').click();
+    await page.locator('.sync-connection').filter({ hasText: text }).waitFor();
+    for (const [width, zoom] of [[320, 1], [1152, 0.8], [1440, 2]]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.evaluate(async factor => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, factor), zoom);
+      await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
+      assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      assert.ok(await page.locator('dialog [data-do=manualSync]').isEnabled());
+    }
+    await page.keyboard.press('Escape');
+  }
+  assert.ok(await worker.evaluate(() => provider.calls.every(call => call.method === 'GET')));
+});
+
 test('E15 关闭书签页后，快捷收藏取消不上传，保存后按选定范围同步', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-collect-sync-'));
   await buildMock(tmp.path);

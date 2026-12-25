@@ -23,6 +23,24 @@ function preview(merge) {
   return conflicts;
 }
 
+test('跨版本删除分类或移除副本时，另一端编辑扩展字段可单独选择，其他分类的书签仍保留', () => {
+  for (const choice of ['local', 'remote']) {
+    const { local, remote, first, merge } = devices();
+    const group = local.groups[2], entry = local.groups[0].items[0];
+    removeGroup(local, group.id);
+    deleteBook(local, first, entry.id);
+    remote.extensions = { [entry.id]: { hint: 1 }, [group.id]: { detail: '新增内容' } };
+    const conflicts = preview(merge);
+    assert.deepEqual(conflicts.map(item => item.target), ['group', 'entry']);
+    const { shared, library } = merge(Object.fromEntries(conflicts.map(c => [c.key, choice])));
+    assert.deepEqual(library.groups, shared.groups);
+    assert.deepEqual(library.books, remote.books);
+    assert.equal(shared.groups.some(g => g.id === group.id), choice === 'remote');
+    assert.equal(shared.groups[0].items.some(e => e.id === entry.id), choice === 'remote');
+    assert.deepEqual(shared.extensions, choice === 'remote' ? remote.extensions : undefined);
+  }
+});
+
 test('E12 缺字段不清空，主动清空可同步，同值自动合并，异值只选择备注', () => {
   for (const [ours, theirs, expected] of [
     [undefined, '原文', '原文'], ['原文', undefined, '原文'], [undefined, '改写', '改写'],

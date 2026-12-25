@@ -6,12 +6,18 @@ import { authorize } from './google-api.mjs';
 import { fail } from './google-transport.mjs';
 
 const minute = 60000;
+const recheckOnUpdate = issue => issue === 'unsafe' || issue === 'upgrade';
 const deferredUntil = local => Math.max(0, local.google.defer || 0, ...local.deletions.map(d => d.expires));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const emptyRemote = () => ({ shared: { revision: 0, books: {}, groups: [], deletions: [] }, history: [], head: '' });
 
 // 字典属性的插入顺序不影响书签内容，排序只取分类和入口顺序。
 function equivalent(a, b) {
+  if (a.extensions || b.extensions) {
+    const keys = Object.keys(a.extensions ?? {});
+    if (keys.length !== Object.keys(b.extensions ?? {}).length ||
+        keys.some(id => !same(a.extensions[id], b.extensions?.[id]))) return false;
+  }
   return same(a.groups, b.groups) && Object.keys(a.books).length === Object.keys(b.books).length &&
     Object.values(a.books).every(book => {
       const other = b.books[book.id];
@@ -62,7 +68,7 @@ function optionsFor(local, options) {
   refreshOrders(local);
 }
 
-export function createEngine({ db, identity, request, notify, now = Date.now }) {
+export function createEngine({ db, identity, request, notify, version, now = Date.now }) {
   const get = key => db.get('libraries', key);
   // 这里只保留一个实际账号的绑定。换账号时停止，不把旧账号的数据交给另一个账号。
   async function read() {
@@ -78,6 +84,8 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     const current = await tx.store.get('local');
     if ((current?.revision ?? 0) !== revision) fail('changed');
     local.revision = revision + 1;
+    if (version && recheckOnUpdate(local.google.issue)) local.google.issueVersion = version;
+    else delete local.google.issueVersion;
     if (record) await tx.store.put(record, 'google-sync');
     if (clearPreview) {
       await tx.store.delete('google-creation');
@@ -205,14 +213,18 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
   async function run(manual = false, retry = false) {
     const local = await read();
     const link = local.google;
-    if (!link?.active || (!manual && ((!retry && link.next > now()) || (link.issue && link.issue !== 'network')))) return;
+    if (!link?.active) return;
+    // 旧版可能把未识别的字段记为原表异常。仅在扩展更新后重新核对，仍须通过授权和完整历史校验。
+    const recheck = version && version !== link.issueVersion && recheckOnUpdate(link.issue);
+    if (!manual && !recheck && ((!retry && link.next > now()) || (link.issue && link.issue !== 'network'))) return;
     const defer = deferredUntil(local);
     if (defer > now()) return defer - now();
     try {
       const api = await connect(local, false);
       const file = await locate(api, link);
       const record = await get('google-sync');
-      const remote = await api.read(file);
+      const removed = new Map();
+      const remote = await api.read(file, removed);
       const base = baseline(record, remote);
       if (!link.pending && !record.pending && record.previous.head === remote.head && !link.issue) {
         // 本机版本未变时只更新下次核对时间，不让正在编辑的表单过期。
@@ -227,7 +239,7 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
       }
       let result;
       try {
-        result = reconcile(local, base, remote.shared, link.groupIds);
+        result = reconcile(local, base, remote.shared, link.groupIds, undefined, removed);
       } catch (error) {
         if (!error.conflicts?.length) throw error;
         pauseForReview(local, remote, error.conflicts);

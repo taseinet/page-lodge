@@ -31,11 +31,16 @@ function authorizationReason(error) {
 }
 
 function validFile(file, marker) {
-  return validId(file?.id) && typeof file.name === 'string' && file.name.trim() &&
+  const valid = validId(file?.id) && typeof file.name === 'string' && file.name.trim() &&
     file.mimeType === mimeType && file.appProperties?.pageLodge === marker &&
-    file.appProperties.version === '1' && validId(file.appProperties.attempt) &&
+    validId(file.appProperties.attempt) &&
     file.ownedByMe === true && file.shared === false && file.trashed === false &&
     file.capabilities?.canEdit === true;
+  if (!valid) return false;
+  const version = file.appProperties.version;
+  if (marker === 'pagelodge-sync-v1' && typeof version === 'string' &&
+      /^[1-9]\d*$/.test(version) && version !== '1') fail('upgrade');
+  return version === '1';
 }
 
 function hasLog(info, fileId) {

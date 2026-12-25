@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { test } from 'node:test';
 import { addGroup, append, emptyLibrary, moveEntry, moveGroup } from '../local/bookmarks.js';
 import { authorize } from '../local/google-api.mjs';
@@ -342,6 +343,94 @@ test('E12 旧版历史原样重放，仅为有备注或主动清空的书签追�
   assert.equal(JSON.parse(remote.rows.at(-1)[3])[3][3], '');
   assert.deepEqual((await api.read(file)).shared, cleared);
   assert.equal((await api.append(file, 'clear', 'remove', cleared, empty)).head, 'remove');
+});
+
+test('G05、G06 三类记录按标识保留扩展字段，旧书签和备注原样重放，重试不重复追加', async () => {
+  const { api, file, service, remote, empty, data } = await start();
+  const [group] = data.groups;
+  const [entry, other] = group.items;
+  const plain = data.books[entry.bookId], noted = data.books[other.bookId];
+  noted.note = '原备注';
+  await api.append(file, '', 'old', empty, data);
+  const history = structuredClone(remote.rows);
+  const extensions = {
+    [group.id]: { 'test.label': '甲\n乙' }, [entry.id]: { visible: false },
+    [plain.id]: { count: 0, value: null }, [noted.id]: { score: 1.5 }
+  };
+  const extended = { ...data, extensions };
+  const result = await api.append(file, 'old', 'fields', data, extended);
+  assert.deepEqual(result.shared, extended);
+  assert.deepEqual(remote.rows.slice(0, history.length), history);
+  const changes = Object.fromEntries(remote.rows.slice(history.length).map(row => [row[2], JSON.parse(row[3]).slice(2)]));
+  const book = ['book', plain.title, plain.url], note = ['book', noted.title, noted.url, noted.note];
+  const category = ['group', group.name, ''], item = ['entry', group.id, plain.id, ''];
+  assert.deepEqual(changes, {
+    [group.id]: [category, [...category, extensions[group.id]]],
+    [entry.id]: [item, [...item, extensions[entry.id]]],
+    [plain.id]: [book, [...book, null, extensions[plain.id]]],
+    [noted.id]: [note, [...note, extensions[noted.id]]]
+  });
+  const edited = structuredClone(result.shared);
+  edited.books[noted.id].note = '';
+  edited.books[plain.id].title = '新名称';
+  edited.extensions[plain.id].count = 1;
+  const edit = await api.append(file, 'fields', 'edit', extended, edited);
+  assert.deepEqual(edit.shared, edited);
+  assert.deepEqual(await api.read(file), edit);
+  assert.deepEqual(await api.append(file, 'fields', 'edit', extended, edited), edit);
+  edited.extensions[plain.id].count = 2;
+  await unsafe(api.append(file, 'fields', 'edit', extended, edited));
+  assert.equal(batches(service).length, 3);
+});
+
+test('G06 拒绝无主字段、非法键值、漏传既有字段和误清备注，允许整条删除', async () => {
+  const { api, file, service, empty, data } = await start();
+  const id = data.groups[0].items[0].bookId;
+  data.books[id].note = '保留';
+  for (const fields of [null, {}, [], { constructor: true }, { ['__proto__']: 1 }, { '字段': '甲' },
+    { ['a'.repeat(65)]: 1 }, { key: [] }, { key: {} }, { key: undefined }, { key: Infinity },
+    { key: Number.MAX_SAFE_INTEGER + 1 }, { key: '长'.repeat(4096) }]) {
+    await unsafe(api.append(file, '', 'bad', empty, { ...data, extensions: { [id]: fields } }));
+  }
+  await unsafe(api.append(file, '', 'bad', empty, { ...data, extensions: { [crypto.randomUUID()]: { key: 1 } } }));
+  const extended = { ...data, extensions: { [id]: { a: true, b: null } } };
+  await api.append(file, '', 'fields', empty, extended);
+  const missing = structuredClone(extended);
+  delete missing.books[id].note;
+  for (const after of [data, missing, { ...data, extensions: { [id]: { a: true } } }]) {
+    await unsafe(api.append(file, 'fields', 'bad', extended, after));
+  }
+  assert.equal(batches(service).length, 1);
+  assert.deepEqual((await api.append(file, 'fields', 'remove', extended, empty)).shared, empty);
+  const removed = new Map();
+  assert.deepEqual((await api.read(file, removed)).shared, empty);
+  assert.deepEqual(removed, new Map([[id, { kind: 'book', fields: extended.extensions[id] }]]));
+});
+
+test('G06、S08 仅完整的新记录类型提示升级，损坏历史、非法扩展和丢键仍按异常处理', async () => {
+  const { api, file, service, remote, empty, data } = await start();
+  const { id, name } = data.groups[0];
+  data.extensions = { [id]: { a: 1, b: 2 } };
+  await api.append(file, '', 'base', empty, data);
+  const previous = remote.rows.at(-1)[1].split(':')[1];
+  const from = ['group', name, '', data.extensions[id]];
+  // 模拟其他客户端按日志协议追加单行，单独验证摘要通过后的内容检查。
+  for (const [key, before, after, code = 'unsafe'] of [
+    [crypto.randomUUID(), null, ['future', '新版记录'], 'upgrade'],
+    [crypto.randomUUID(), null, [null, '类型不合法']],
+    [id, from, ['group', name, '', { a: 1 }]],
+    [id, from, ['group', name, '', { a: 1, b: [] }]],
+    [id, null, ['future', '前值不符']]
+  ]) {
+    const payload = JSON.stringify([file.id, previous, 'base', 'next', [[key, before, after]]]);
+    remote.rows.push(['next', 'base:' + hash('sha256', payload), key, JSON.stringify([1, 1, before, after])]);
+    await assert.rejects(api.read(file), { code });
+    await assert.rejects(api.append(file, 'base', 'edit', data, empty), { code });
+    remote.rows.at(-1)[3] = JSON.stringify([1, 1, before, ['future', '摘要不符']]);
+    await unsafe(api.read(file));
+    remote.rows.pop();
+  }
+  assert.equal(batches(service).length, 1);
 });
 
 test('V03 写入回执不符或回读缺失时不报成功，也不再次发送', async () => {

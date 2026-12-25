@@ -12,6 +12,28 @@ function requireSafe(ok) {
   if (!ok) fail('unsafe');
 }
 
+// 只允许约定位置上的命名字段。不会把字段名展开到书签对象，也不解释其中的内容。
+function checkFields(fields) {
+  requireSafe(fields && Object.getPrototypeOf(fields) === Object.prototype && Object.keys(fields).length);
+  for (const [key, value] of Object.entries(fields)) {
+    requireSafe(/^[a-zA-Z][\w.-]{0,63}$/.test(key) && !['constructor', 'prototype'].includes(key));
+    requireSafe(value === null || typeof value === 'string' || typeof value === 'boolean' ||
+      (Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER));
+  }
+  // 后续修改同一记录要在一行同时写入前值和后值，为两份核心内容都留出空间。
+  requireSafe(JSON.stringify(fields).length <= 4096);
+}
+
+function fieldsOf(value) {
+  if (!value) return;
+  const size = value[0] === 'group' ? 3 : 4;
+  if (value.length > size) {
+    requireSafe(value.length === size + 1);
+    checkFields(value[size]);
+    return value[size];
+  }
+}
+
 // 只取共享字段。前一项标识表示同级顺序，拖动一条不需要传整组，书签字典的键顺序无关。
 function records(data) {
   // 调用方必须先按范围生成共享副本，不能把带有绑定信息或分类白名单的本机库当成共享库。
@@ -22,9 +44,19 @@ function records(data) {
     fail('unsafe');
   }
   const result = new Map();
+  function put(id, value) {
+    const fields = data.extensions?.[id];
+    if (fields !== undefined) {
+      checkFields(fields);
+      // 没有备注时仅在需要扩展项的书签上占位，空字符串仍表示主动清空。
+      if (value[0] === 'book' && value.length === 3) value.push(null);
+      value.push(fields);
+    }
+    result.set(id, value);
+  }
   let previousGroup = '';
   for (const group of data.groups) {
-    result.set(group.id, ['group', group.name, previousGroup]);
+    put(group.id, ['group', group.name, previousGroup]);
     previousGroup = group.id;
     let previousItem = '';
     for (const entry of group.items) {
@@ -32,17 +64,28 @@ function records(data) {
       // 没有备注的旧记录保持三项，避免改变历史校验值。第四项可以是主动清空的空串。
       const value = ['book', book.title, book.url];
       if (book.note !== undefined) value.push(book.note);
-      result.set(book.id, value);
-      result.set(entry.id, ['entry', group.id, book.id, previousItem]);
+      put(book.id, value);
+      put(entry.id, ['entry', group.id, book.id, previousItem]);
       previousItem = entry.id;
     }
+  }
+  if (data.extensions !== undefined) {
+    requireSafe(data.extensions && Object.getPrototypeOf(data.extensions) === Object.prototype &&
+      Object.keys(data.extensions).every(id => result.has(id) && data.extensions[id] !== undefined));
   }
   return result;
 }
 
-// 已经携带备注的记录不能退回三项。整条删除仍然使用 null。
-function checkNoteTransition(from, to) {
-  if (from?.[0] === 'book' && from.length === 4 && to?.[0] === 'book') requireSafe(to.length === 4);
+// 缺失字段不能代表清空。只有整条删除可以移除所有字段。
+function checkTransition(from, to) {
+  if (!from || !to) return;
+  requireSafe(from[0] === to[0]);
+  if (from[0] === 'book' && typeof from[3] === 'string') requireSafe(typeof to[3] === 'string');
+  const prior = fieldsOf(from);
+  if (prior) {
+    const next = fieldsOf(to);
+    requireSafe(next && Object.keys(prior).every(key => Object.hasOwn(next, key)));
+  }
 }
 
 function changesBetween(before, after) {
@@ -50,7 +93,7 @@ function changesBetween(before, after) {
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const from = before.get(key) ?? null, to = after.get(key) ?? null;
     if (!equal(from, to)) {
-      checkNoteTransition(from, to);
+      checkTransition(from, to);
       changes.push([key, from, to]);
     }
   }
@@ -74,10 +117,18 @@ function ordered(pairs) {
 
 function library(rows) {
   const categories = [], entries = new Map(), books = {};
-  for (const [id, [kind, a, b, extra]] of rows) {
+  let extensions;
+  for (const [id, value] of rows) {
+    const [kind, a, b, extra] = value;
+    if (!['book', 'group', 'entry'].includes(kind)) {
+      if (typeof kind === 'string' && /^[a-z][\w-]*$/.test(kind)) fail('upgrade');
+      fail('unsafe');
+    }
+    const fields = fieldsOf(value);
+    if (fields) (extensions ??= {})[id] = fields;
     if (kind === 'book') {
       books[id] = { id, title: a, url: b };
-      if (extra !== undefined) books[id].note = extra;
+      if (extra !== undefined && !(fields && extra === null)) books[id].note = extra;
     } else if (kind === 'group') categories.push([b, { id, name: a, items: [] }]);
     else {
       if (!entries.has(a)) entries.set(a, []);
@@ -91,6 +142,7 @@ function library(rows) {
   }
   requireSafe(!entries.size);
   const shared = { revision: 0, books, groups, deletions: [] };
+  if (extensions) shared.extensions = extensions;
   // 重新编码同时检查网址、引用、重复项和未知字段，拒绝非规范记录。
   requireSafe(!changesBetween(records(shared), rows).length);
   return shared;
@@ -114,7 +166,7 @@ function payload(text) {
   }
 }
 
-async function replay(fileId, rows) {
+async function replay(fileId, rows, removed) {
   const applied = new Map([['', '']]), seen = new Map(), values = new Map();
   const result = { shared: library(values), head: '', history: [] };
   for (let index = 1; index < rows.length;) {
@@ -147,9 +199,15 @@ async function replay(fileId, rows) {
     if (parent !== result.head) continue;
     for (const [key, from, to] of changes) {
       requireSafe(equal(values.get(key) ?? null, from));
-      checkNoteTransition(from, to);
-      if (to === null) values.delete(key);
-      else values.set(key, to);
+      checkTransition(from, to);
+      if (to === null) {
+        const fields = fieldsOf(from);
+        if (fields) removed?.set(key, { kind: from[0], fields });
+        values.delete(key);
+      } else {
+        removed?.delete(key);
+        values.set(key, to);
+      }
     }
     result.shared = library(values);
     result.head = id;
@@ -168,12 +226,12 @@ export async function authorize({ identity, request, current, interactive = fals
     ]
   });
 
-  async function inspect(file) {
+  async function inspect(file, removed) {
     const send = await openLog(file);
     const data = await send(logEndpoint(file.id) + readSuffix, { method: 'GET' });
     requireSafe(data?.majorDimension === 'ROWS' && /^Operations!A1:D[1-9]\d*$/.test(data.range) &&
       Array.isArray(data.values) && (equal(data.values[0], header) || equal(data.values[0], legacyHeader)));
-    const state = await replay(file.id, data.values);
+    const state = await replay(file.id, data.values, removed);
     if (!current()) fail('changed');
     return { ...state, send };
   }
@@ -211,5 +269,5 @@ export async function authorize({ identity, request, current, interactive = fals
     return verified.result;
   }
 
-  return { ...api, read: async file => (await inspect(file)).result, append };
+  return { ...api, read: async (file, removed) => (await inspect(file, removed)).result, append };
 }

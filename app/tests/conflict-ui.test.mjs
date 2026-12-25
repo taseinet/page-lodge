@@ -282,6 +282,72 @@ test('英语界面提交单项选择时云端已更新，保留双方修改并�
   await verifySynced([{ title: '云端新名称', url: site + 'original' }]);
 });
 
+test('跨版本删除分类和移除副本的提示只针对所选内容，三语窄屏确认后保留其他入口', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-extensions-'));
+  const { page, worker, synced, submit, review } = await openMock(t, tmp.path);
+  const data = emptyLibrary();
+  const book = append(data, addGroup(data, '工作'), '书签', site);
+  append(data, addGroup(data, '阅读'), '书签', site);
+  const group = addGroup(data, '归档');
+  const entry = data.groups[0].items[0];
+  await worker.evaluate(async data => {
+    const api = await globalThis.peer(true);
+    const file = await api.create(crypto.randomUUID());
+    await api.initialize(file);
+    await api.append(file, '', 'first', (await api.read(file)).shared, data);
+  }, data);
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await page.locator('#sync-summary').waitFor();
+  await submit.click();
+  await synced.waitFor();
+  const fields = { [entry.id]: { detail: '入口' }, [group.id]: { detail: '分类' } };
+  await worker.evaluate(async extensions => {
+    const api = await globalThis.peer();
+    const [file] = await api.list();
+    const current = await api.read(file);
+    await api.append(file, current.head, 'fields', current.shared, { ...current.shared, extensions });
+  }, fields);
+  await page.evaluate(async () => {
+    const { openLibrary } = await import('./storage.js');
+    const lib = await openLibrary();
+    try {
+      await lib.write((await lib.read()).revision, local => {
+        local.groups.pop();
+        local.groups[0].items.shift();
+      });
+    } finally { lib.close(); }
+    await chrome.runtime.sendMessage({ type: 'manual' });
+  });
+  await review.waitFor();
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const [language, text] of [['zh-CN', /删除分类.*移除分类入口/s], ['ja', /カテゴリの削除.*カテゴリからの削除/s],
+    ['en', /Delete category.*Remove from category/s]]) {
+    if (language !== 'zh-CN') {
+      await page.keyboard.press('Escape');
+      await page.locator('#tools [data-do=settings]').click();
+      await page.locator('dialog [name=language]').selectOption(language);
+      await page.locator('dialog [data-do=syncOptions]').click();
+      await page.locator('dialog [data-do=reviewConflicts]').click();
+    }
+    assert.match(await review.innerText(), text);
+    await review.locator('[data-do=chooseLocal]').click();
+    assert.match(await review.locator('label:has(#confirm-deletions)').innerText(), /2/);
+    assert.ok(await submit.isDisabled());
+    assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await review.locator('[value=remote]').first().check();
+  await review.locator('#confirm-deletions').check();
+  await submit.click();
+  await synced.waitFor();
+  const shared = await worker.evaluate(async () => {
+    const api = await globalThis.peer();
+    return (await api.read((await api.list())[0])).shared;
+  });
+  assert.deepEqual(shared.extensions, { [group.id]: fields[group.id] });
+  assert.deepEqual(shared.books[book.id], book);
+  assert.deepEqual(shared.groups.map(g => g.items.length), [0, 1, 0]);
+});
+
 test('暂停分类期间双方编辑，后台读表并重启页栈，重新勾选后自动合并或只显示真正的冲突', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-resume-'));
   const { page, state, submit, review, editBoth, verifySynced } = await connected(t, tmp.path);

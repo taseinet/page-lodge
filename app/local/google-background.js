@@ -10,7 +10,7 @@ const updates = new BroadcastChannel('pagelodge-local');
 const identity = webIdentity({ identity: chrome.identity, session: chrome.storage?.session, clientId });
 const database = openDatabase(() => { database.then(db => db.close()); });
 const service = database.then(db => createEngine({
-  db, identity, request: fetch, notify: revision => updates.postMessage(revision)
+  db, identity, request: fetch, version: chrome.runtime.getManifest().version, notify: revision => updates.postMessage(revision)
 }));
 let queue = Promise.resolve(), timer;
 function serialize(action) {
@@ -135,7 +135,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     default: return;
   }
   operation.then(data => reply({ ok: true, data }), error => {
-    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'folder', 'conflict', 'missingBase'];
+    const codes = ['authorization', 'network', 'changed', 'accountChanged', 'pending', 'multiple', 'folder', 'conflict', 'missingBase', 'upgrade'];
     const reason = /^A\d{2}$/.test(error?.reason) ? error.reason : undefined;
     reply({ ok: false, error: codes.includes(error?.code) ? error.code : 'unsafe', reason });
   });

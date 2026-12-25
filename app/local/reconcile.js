@@ -1,6 +1,6 @@
 // 仅接收已核对账号、文件和完整历史的共享副本。远端缺行不能直接作为删除传进来。
 import { checkLibrary, participates, refreshOrders } from './bookmarks.js';
-import { nextSync } from './sync-library.js';
+import { nextSync, retainExtensions } from './sync-library.js';
 import { sharedBook } from './first-merge.mjs';
 
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -24,7 +24,7 @@ function index(data, aliases = new Map()) {
   if (groups.size !== data.groups.length || books.size !== Object.keys(data.books).length ||
       entries.size !== data.groups.reduce((n, g) => n + g.items.length, 0)) conflict();
   const positions = new Map([...groups.keys()].map((id, index) => [id, index]));
-  return { groups, books, entries, orders, positions };
+  return { groups, books, entries, orders, positions, extensions: data.extensions };
 }
 
 // 只对两边各自新建的同名分类、同网址书签和同分类副本去重，已存在的标识不可替换。
@@ -93,9 +93,10 @@ function merge(base, ours, remote, selected, choices, returning) {
   if (choices !== undefined && (!choices || typeof choices !== 'object' || Array.isArray(choices))) changed();
 
   // 预览收齐所有需要选择的字段，不代用户选择。提交时只接受本次仍有效的完整答复。
-  function decide(kind, id, label, url, localValue, remoteValue) {
+  function decide(kind, id, label, url, localValue, remoteValue, target) {
     const key = kind + ':' + id;
     const item = { key, kind, label, url, local: localValue, remote: remoteValue };
+    if (target) item.target = target;
     if (returning.has(id)) item.returning = true;
     conflicts.push(item);
     if (choices === undefined) return;
@@ -105,11 +106,27 @@ function merge(base, ours, remote, selected, choices, returning) {
     changed();
   }
 
-  const groups = combine(base.groups, ours.groups, remote.groups, (id, b, l, r) =>
-    choose(b, l, r, () => {
+  // 本版不会编辑未知字段。删除时仍须看见另一端只改了扩展字段的情况。
+  const fieldsChanged = id => !equal(base.extensions?.[id], remote.extensions?.[id]);
+  const editedBooks = new Set();
+  if (remote.extensions) {
+    for (const [key, [, id]] of remote.entries) {
+      if (remote.extensions[key] && fieldsChanged(key)) editedBooks.add(id);
+    }
+  }
+  const groups = combine(base.groups, ours.groups, remote.groups, (id, b, l, r) => {
+    if (b && !l && r && fieldsChanged(id)) {
+      if (decide('delete', id, b, '', null, r, 'group') === remote) {
+        selected.add(id);
+        return r;
+      }
+      return;
+    }
+    return choose(b, l, r, () => {
       if (!b || !l || !r) conflict();
       return decide('group', id, b, '', l, r)?.groups.get(id);
-    }));
+    });
+  });
   const books = combine(base.books, ours.books, remote.books, (id, b, l, r) => {
     // 老版本缺少备注字段不表示删除。显式保存的空串仍参与三方比较和删除冲突判断。
     if (b?.[2] !== undefined) {
@@ -126,11 +143,13 @@ function merge(base, ours, remote, selected, choices, returning) {
         return choose(b?.[i], value, r[i], resolve);
       });
     }
-    return choose(b, l, r, () => {
+    const resolveDelete = () => {
       const side = decide('delete', id, b[0], (l ?? r)[1], l?.[0] ?? null, r?.[0] ?? null);
       deletionSides.set(id, side);
       return side?.books.get(id);
-    });
+    };
+    if (b && !l && r && (fieldsChanged(id) || editedBooks.has(id))) return resolveDelete();
+    return choose(b, l, r, resolveDelete);
   });
   const entries = combine(base.entries, ours.entries, remote.entries, (id, b, l, r) => {
     const bookId = (b ?? l ?? r)[1];
@@ -139,6 +158,12 @@ function merge(base, ours, remote, selected, choices, returning) {
     if (deletionSides.has(bookId)) {
       if (!sameBook) conflict();
       return deletionSides.get(bookId)?.entries.get(id);
+    }
+    if (b && !l && r && fieldsChanged(id)) {
+      // 只移除副本时不替用户删除整条书签。目标分类或书签已不存在时仍须保护双方。
+      if (!sameBook || !groups.has(r[0]) || !books.has(bookId)) conflict();
+      const [title, url] = remote.books.get(bookId);
+      return decide('delete', id, title, url, null, remote.groups.get(r[0]), 'entry')?.entries.get(id);
     }
     return choose(b, l, r, () => {
       // 仅允许在仍存在的两个目标分类之间选择。目标已被另一端删除时仍需暂停。
@@ -176,11 +201,17 @@ function merge(base, ours, remote, selected, choices, returning) {
 
 function contents(snapshot, id) {
   if (!snapshot.groups.has(id)) return;
-  return [snapshot.positions.get(id), snapshot.groups.get(id), snapshot.orders.get(id).map(key => {
+  const result = [snapshot.positions.get(id), snapshot.groups.get(id), snapshot.orders.get(id).map(key => {
     const [, bookId] = snapshot.entries.get(key);
     const [title, url, note] = snapshot.books.get(bookId);
     return note === undefined ? [key, bookId, title, url] : [key, bookId, title, url, note];
   })];
+  if (snapshot.extensions) {
+    for (const key of [id, ...result[2].flatMap(([entry, book]) => [entry, book])]) {
+      if (snapshot.extensions[key]) (result[3] ??= {})[key] = snapshot.extensions[key];
+    }
+  }
+  return result;
 }
 
 // 云端可能把原本只在未勾选分类中的书签也放进已选分类。
@@ -225,9 +256,14 @@ function resumeBase(local, base) {
   const ids = new Set(resumed.map(g => g.id));
   const groups = base.groups.filter(g => !ids.has(g.id));
   const books = {};
+  const extensions = { ...base.extensions };
   resumed.sort((a, b) => saved[a.id][0] - saved[b.id][0]);
   for (const { id } of resumed) {
-    const [position, name, entries] = saved[id];
+    const [position, name, entries, fields] = saved[id];
+    for (const key of [id, ...entries.flatMap(([entry, book]) => [entry, book])]) {
+      if (fields?.[key]) extensions[key] = fields[key];
+      else delete extensions[key];
+    }
     const items = entries.map(([key, bookId, title, url, note]) => {
       const prior = books[bookId];
       if (prior && (prior.title !== title || prior.url !== url || prior.note !== note)) conflict();
@@ -240,7 +276,7 @@ function resumeBase(local, base) {
   for (const g of groups) {
     for (const { bookId } of g.items) books[bookId] ??= base.books[bookId];
   }
-  const restored = { ...base, groups, books };
+  const restored = { ...base, groups, books, extensions };
   checkLibrary(restored);
   return restored;
 }
@@ -289,10 +325,13 @@ function apply(local, shared, aliases, accepted, excluded, saved) {
     // 暂停的是入口和排序。仍通过其他分类同步的书签，名称、网址和备注使用更新的共同版本。
     library.syncBases = structuredClone(saved);
     const synced = new Set(incoming.flatMap(g => g.items.map(e => e.bookId)));
-    for (const [, , entries] of Object.values(library.syncBases)) {
+    for (const snapshot of Object.values(library.syncBases)) {
+      const entries = snapshot[2];
       for (const item of entries) {
         const id = remap(item[1]);
         if (!synced.has(id)) continue;
+        if (snapshot[3]) delete snapshot[3][item[1]];
+        if (shared.extensions?.[id]) (snapshot[3] ??= {})[id] = { ...shared.extensions[id] };
         item[1] = id;
         item[2] = books[id].title;
         item[3] = books[id].url;
@@ -321,7 +360,7 @@ function apply(local, shared, aliases, accepted, excluded, saved) {
   return { library, shared, groupIds: ids(shared.groups).filter(id => present.has(id)) };
 }
 
-export function reconcile(local, base, remote, groupIds, choices) {
+export function reconcile(local, base, remote, groupIds, choices, removed) {
   try {
     checkLibrary(base);
     checkLibrary(remote);
@@ -356,6 +395,7 @@ export function reconcile(local, base, remote, groupIds, choices) {
     const accepted = id => selected.has(id) || (acceptNew && !old.groups.has(id) && !hidden.has(id));
     const returning = hidden.size ? returningBooks(local, old, ours, latest, accepted) : new Set();
     const shared = merge(old, ours, latest, selected, choices, returning);
+    retainExtensions(shared, remote, removed);
     const result = apply(local, shared, aliases, accepted, excluded, saved);
     // 选择保留远端编辑后，已恢复的书签不应再列为本机删除项。
     if (choices && result.library.trash) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addGroup, append, checkLibrary, deleteBook, emptyLibrary, refreshOrders, removeGroup } from '../local/bookmarks.js';
+import { addGroup, append, checkLibrary, deleteBook, emptyLibrary, moveEntry, refreshOrders, removeGroup, restoreBook } from '../local/bookmarks.js';
+import { authorize } from '../local/google-api.mjs';
 import { createEngine } from '../local/google-engine.js';
 import { fakeGoogle } from './google-fake.mjs';
 
@@ -55,9 +56,9 @@ function device(google, initial = emptyLibrary()) {
       if (local.google?.active) local.google.pending = true;
       data.set('local', local);
     },
-    restart() {
+    restart(version) {
       dev.engine = createEngine({
-        db, identity: google.identity, request: (url, options) => dev.request(url, options),
+        db, version, identity: google.identity, request: (url, options) => dev.request(url, options),
         notify(revision) { assert.equal(revision, data.get('local').revision); }
       });
     },
@@ -76,6 +77,139 @@ function device(google, initial = emptyLibrary()) {
   dev.restart();
   return dev;
 }
+
+// 直接用同步接口模拟能编辑新字段的另一版本。普通设备只认识原有功能。
+async function futureClient(google) {
+  const api = await authorize({ ...google, current: () => true, interactive: true });
+  const [file] = await api.list();
+  return {
+    async read() { return (await api.read(file)).shared; },
+    async edit(change) {
+      const { shared, head } = await api.read(file);
+      const next = structuredClone(shared);
+      change(next);
+      await api.append(file, head, crypto.randomUUID(), shared, next);
+    }
+  };
+}
+
+test('跨版本首次合并、离线编辑、入口移动和丢回执重试，沿用原表最新字段且不上传本机属性', async () => {
+  const google = fakeGoogle(), a = device(google, sample());
+  await a.connect();
+  const other = await futureClient(google);
+  const [group] = a.read().groups, [entry] = group.items;
+  const fields = {
+    [group.id]: { label: '工作分类' }, [entry.id]: { number: 0 },
+    [entry.bookId]: { text: '旧值', cleared: '先前值' }
+  };
+  await other.edit(data => { data.extensions = fields; book(data).note = '备注'; });
+  const local = sample();
+  local.extensions = { [entry.bookId]: { text: '本机私有' } };
+  const b = device(google, local);
+  const before = appends(google).length;
+  await b.connect();
+  assert.equal(appends(google).length, before);
+  assert.equal(book(b.read()).note, '备注');
+  assert.equal(book(b.read()).text, undefined);
+  b.edit(data => {
+    book(data).title = '离线名称';
+    book(data).url = 'https://example.invalid/changed';
+    book(data).clicks = '本机私有';
+    data.groups[0].name = '改名';
+    moveEntry(data, entry.id, data.groups[1].id);
+    add(data, 'other');
+  });
+  await other.edit(data => {
+    data.extensions[entry.bookId] = { text: '最新值', cleared: null };
+    data.extensions[entry.id].number = 2;
+    book(data).note = '新版备注';
+  });
+  const latest = (await other.read()).extensions;
+  b.request = async (url, options) => {
+    const response = await google.request(url, options);
+    if (url.includes(':append')) throw new Error('写入后断网');
+    return response;
+  };
+  await b.sync();
+  assert.equal(b.read().google.issue, 'network');
+  b.restart();
+  b.request = google.request;
+  await b.sync();
+  await a.sync();
+  assert.equal(b.read().google.pending, false);
+  assert.equal(appends(google).length, before + 2);
+  const shared = await other.read();
+  assert.deepEqual(shared.extensions, latest);
+  assert.deepEqual(shared.books[entry.bookId], {
+    id: entry.bookId, title: '离线名称', url: 'https://example.invalid/changed', note: '新版备注'
+  });
+  assert.deepEqual(a.read().books, shared.books);
+  assert.deepEqual(shared.groups[1].items, [entry]);
+  assert.equal(shared.groups[0].name, '改名');
+  assert.doesNotMatch(JSON.stringify(google.calls), /本机私有/);
+});
+
+test('跨版本暂停分类后删除书签，远端只改扩展也要选择，恢复同一标识才带回字段', async () => {
+  const google = fakeGoogle(), dev = device(google, sample());
+  await dev.connect();
+  const other = await futureClient(google);
+  const { id, bookId } = dev.read().groups[0].items[0];
+  const remove = data => { deleteBook(data, bookId); data.deletions = []; };
+  dev.edit(data => { data.includedGroups = [data.groups[1].id]; });
+  await dev.sync();
+  dev.edit(remove);
+  const fields = { [bookId]: { value: '新版内容' }, [id]: { hint: true } };
+  await other.edit(data => { data.extensions = fields; });
+  await dev.sync();
+  assert.equal(dev.read().google.issue, '');
+  assert.ok(dev.read().syncBases);
+  dev.restart();
+  dev.edit(data => { delete data.includedGroups; });
+  await dev.sync();
+  assert.deepEqual(dev.read().google.review.conflicts.map(c => c.kind), ['delete']);
+  await dev.engine.resolve(answer(dev, 'remote'));
+  assert.deepEqual((await other.read()).extensions, fields);
+  assert.equal(book(dev.read()).id, bookId);
+  dev.edit(remove);
+  await dev.sync();
+  assert.equal((await other.read()).extensions, undefined);
+  dev.restart();
+  dev.edit(data => assert.equal(restoreBook(data, data.trash[0].id, { fromTrash: true }), undefined));
+  await dev.sync();
+  assert.deepEqual((await other.read()).extensions, fields);
+  dev.edit(remove);
+  await dev.sync();
+  dev.edit(data => add(data, 'a'));
+  await dev.sync();
+  assert.notEqual(book(await other.read()).id, bookId);
+  assert.equal((await other.read()).extensions, undefined);
+});
+
+test('跨版本遇到更高的必需格式保留原表和待同步修改，同版不反复重试，升级后复查一次', async () => {
+  const google = fakeGoogle(), dev = device(google, sample());
+  await dev.connect();
+  dev.restart('26.12.25.1');
+  dev.edit(data => { book(data).title = '本机待上传'; });
+  google.files[0].appProperties.version = '2';
+  const before = structuredClone(google.files);
+  await dev.sync();
+  assert.equal(dev.read().google.issue, 'upgrade');
+  assert.equal(dev.read().google.pending, true);
+  assert.equal(book(dev.read()).title, '本机待上传');
+  await assert.rejects(device(google).preview(), { code: 'upgrade' });
+  const calls = google.calls.length;
+  await dev.engine.run(false, true);
+  assert.equal(google.calls.length, calls);
+  dev.restart('26.12.25.2');
+  await dev.engine.run();
+  assert.equal(dev.read().google.issueVersion, '26.12.25.2');
+  assert.ok(google.calls.length > calls);
+  assert.deepEqual(google.files, before);
+  google.files[0].appProperties.version = '1';
+  await dev.sync();
+  assert.equal(dev.read().google.issueVersion, undefined);
+  assert.equal(book(await (await futureClient(google)).read()).title, '本机待上传');
+});
 
 test('拒绝授权、取消预览、更换预览或本机版本变化时不建目录、不建表也不发送书签', async () => {
   const google = fakeGoogle();

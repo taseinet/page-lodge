@@ -1,6 +1,6 @@
 // 首次合并与本机改动的共享范围。多设备并发另由 reconcile 处理。
 import { byUrl, checkLibrary, emptyLibrary, participates, refreshOrders } from './bookmarks.js';
-import { planFirstMerge } from './first-merge.mjs';
+import { planFirstMerge, sharedBook } from './first-merge.mjs';
 
 // 保留未参与同步的分类位置，只替换参与同步的顺序。新增分类放在末尾。
 function replaceGroups(original, selected, replacements) {
@@ -9,8 +9,10 @@ function replaceGroups(original, selected, replacements) {
   return result.concat(replacements.slice(index));
 }
 
-export function firstSync(local, cloud) {
-  const { counts, merged: shared } = planFirstMerge(local, cloud);
+export function firstSync(local, cloud, noteChoices) {
+  const plan = planFirstMerge(local, cloud, noteChoices);
+  if (plan.noteConflicts) return plan;
+  const { counts, merged: shared, addedNotes } = plan;
   const library = structuredClone(local);
   const { groups, books } = structuredClone(shared);
   const names = new Map(groups.map(g => [g.name, g]));
@@ -27,6 +29,8 @@ export function firstSync(local, cloud) {
     if (books[book.id] && match?.id !== book.id) throw new Error('本机书签与共享标识冲突');
     const id = match?.id ?? book.id;
     ids.set(book.id, id);
+    // 双方均无备注时与云端沿用同一表示，避免把首次连接前的空串当作连接后的清空。
+    if (match && match.note === undefined && book.note === '') delete book.note;
     books[id] = { ...book, ...match };
   }
   for (const g of library.groups) {
@@ -59,7 +63,7 @@ export function firstSync(local, cloud) {
   }
   refreshOrders(library);
   checkLibrary(library);
-  return { counts, shared, library };
+  return { counts, shared, library, addedNotes };
 }
 
 function previousOrder(items, previous = []) {
@@ -94,8 +98,8 @@ export function nextSync(local, cloud, previousGroupIds) {
   const books = {};
   for (const g of shared.groups) {
     for (const { bookId } of g.items) {
-      const { title, url } = shared.books[bookId] ?? cloud.books[bookId];
-      books[bookId] ??= { id: bookId, title, url };
+      const { title, url, note } = shared.books[bookId] ?? cloud.books[bookId];
+      books[bookId] ??= sharedBook(bookId, title, url, note ?? cloud.books[bookId]?.note);
     }
   }
   shared.books = books;

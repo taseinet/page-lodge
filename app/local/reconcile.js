@@ -1,6 +1,7 @@
 // 仅接收已核对账号、文件和完整历史的共享副本。远端缺行不能直接作为删除传进来。
 import { checkLibrary, participates, refreshOrders } from './bookmarks.js';
 import { nextSync } from './sync-library.js';
+import { sharedBook } from './first-merge.mjs';
 
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ids = items => items.map(item => item.id);
@@ -14,7 +15,7 @@ function conflict(conflicts) {
 function index(data, aliases = new Map()) {
   const id = key => aliases.get(key) ?? key;
   const groups = new Map(), books = new Map(), entries = new Map(), orders = new Map();
-  for (const book of Object.values(data.books)) books.set(id(book.id), [book.title, book.url]);
+  for (const book of Object.values(data.books)) books.set(id(book.id), [book.title, book.url, book.note]);
   for (const g of data.groups) {
     groups.set(id(g.id), g.name);
     orders.set(id(g.id), g.items.map(e => id(e.id)));
@@ -110,11 +111,16 @@ function merge(base, ours, remote, selected, choices, returning) {
       return decide('group', id, b, '', l, r)?.groups.get(id);
     }));
   const books = combine(base.books, ours.books, remote.books, (id, b, l, r) => {
+    // 老版本缺少备注字段不表示删除。显式保存的空串仍参与三方比较和删除冲突判断。
+    if (b?.[2] !== undefined) {
+      if (l) l[2] ??= b[2];
+      if (r) r[2] ??= b[2];
+    }
     if (l && r) {
       if (!b && l[1] !== r[1]) conflict();
       const [label, url] = b ?? l;
       return l.map((value, i) => {
-        const resolve = () => decide(i === 0 ? 'title' : 'url', id, label, url, value, r[i])?.books.get(id)[i];
+        const resolve = () => decide(['title', 'url', 'note'][i], id, label, url, value, r[i])?.books.get(id)[i];
         // 云端新增入口不代表用户同意上传暂停期间的本机修改。
         if (returning.has(id) && value !== b[i] && value !== r[i]) return resolve();
         return choose(b?.[i], value, r[i], resolve);
@@ -157,8 +163,8 @@ function merge(base, ours, remote, selected, choices, returning) {
     const list = order(...[base, ours, remote].map(s => s.orders.get(id) ?? []), members.get(id), () => true);
     for (const entryId of list) {
       const [, bookId] = entries.get(entryId);
-      const [title, url] = books.get(bookId);
-      shared.books[bookId] ??= { id: bookId, title, url };
+      const [title, url, note] = books.get(bookId);
+      shared.books[bookId] ??= sharedBook(bookId, title, url, note);
       items.push({ id: entryId, bookId });
     }
     shared.groups.push({ id, name: groups.get(id), items });
@@ -172,7 +178,8 @@ function contents(snapshot, id) {
   if (!snapshot.groups.has(id)) return;
   return [snapshot.positions.get(id), snapshot.groups.get(id), snapshot.orders.get(id).map(key => {
     const [, bookId] = snapshot.entries.get(key);
-    return [key, bookId, ...snapshot.books.get(bookId)];
+    const [title, url, note] = snapshot.books.get(bookId);
+    return note === undefined ? [key, bookId, title, url] : [key, bookId, title, url, note];
   })];
 }
 
@@ -187,8 +194,8 @@ function returningBooks(local, base, ours, latest, accepted) {
   if (!incoming.size) return incoming;
   const saved = new Map();
   for (const [, , entries] of Object.values(local.syncBases ?? {})) {
-    for (const [, id, title, url] of entries) {
-      if (incoming.has(id)) saved.set(id, [title, url]);
+    for (const [, id, title, url, note] of entries) {
+      if (incoming.has(id)) saved.set(id, [title, url, note]);
     }
   }
   for (const g of local.groups) {
@@ -196,10 +203,10 @@ function returningBooks(local, base, ours, latest, accepted) {
     if (g.items.some(e => incoming.has(e.bookId))) missingBase();
   }
   for (const id of incoming) {
-    const { title, url } = local.books[id];
+    const { title, url, note } = local.books[id];
     if (saved.has(id)) base.books.set(id, saved.get(id));
     if (!base.books.has(id)) missingBase();
-    ours.books.set(id, [title, url]);
+    ours.books.set(id, [title, url, note]);
   }
   return incoming;
 }
@@ -221,10 +228,10 @@ function resumeBase(local, base) {
   resumed.sort((a, b) => saved[a.id][0] - saved[b.id][0]);
   for (const { id } of resumed) {
     const [position, name, entries] = saved[id];
-    const items = entries.map(([key, bookId, title, url]) => {
+    const items = entries.map(([key, bookId, title, url, note]) => {
       const prior = books[bookId];
-      if (prior && (prior.title !== title || prior.url !== url)) conflict();
-      books[bookId] = { id: bookId, title, url };
+      if (prior && (prior.title !== title || prior.url !== url || prior.note !== note)) conflict();
+      books[bookId] = sharedBook(bookId, title, url, note);
       return { id: key, bookId };
     });
     groups.splice(position, 0, { id, name, items });
@@ -251,7 +258,11 @@ function apply(local, shared, aliases, accepted, excluded, saved) {
   }
   for (const book of Object.values(library.books)) {
     const id = remap(book.id);
-    if (books[id]) books[id] = { ...book, ...books[id] };
+    if (books[id]) {
+      // 明确选择没有备注的云端旧书签时，不让展开本机字段又带回未共享的备注。
+      if (books[id].note === undefined) delete book.note;
+      books[id] = { ...book, ...books[id] };
+    }
   }
 
   // 删掉已在两端确认移除的分类，未勾选的分类及其私有书签保留在本机。
@@ -275,7 +286,7 @@ function apply(local, shared, aliases, accepted, excluded, saved) {
   if (excluded.length) library.syncExcluded = excluded;
   else delete library.syncExcluded;
   if (Object.keys(saved).length) {
-    // 暂停的是入口和排序。仍通过其他分类同步的书签，名称与网址有更新的共同版本。
+    // 暂停的是入口和排序。仍通过其他分类同步的书签，名称、网址和备注使用更新的共同版本。
     library.syncBases = structuredClone(saved);
     const synced = new Set(incoming.flatMap(g => g.items.map(e => e.bookId)));
     for (const [, , entries] of Object.values(library.syncBases)) {
@@ -285,6 +296,8 @@ function apply(local, shared, aliases, accepted, excluded, saved) {
         item[1] = id;
         item[2] = books[id].title;
         item[3] = books[id].url;
+        if (books[id].note === undefined) item.length = 4;
+        else item[4] = books[id].note;
       }
     }
   } else delete library.syncBases;

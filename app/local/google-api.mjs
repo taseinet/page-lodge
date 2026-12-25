@@ -29,7 +29,10 @@ function records(data) {
     let previousItem = '';
     for (const entry of group.items) {
       const book = data.books[entry.bookId];
-      result.set(book.id, ['book', book.title, book.url]);
+      // 没有备注的旧记录保持三项，避免改变历史校验值。第四项可以是主动清空的空串。
+      const value = ['book', book.title, book.url];
+      if (book.note !== undefined) value.push(book.note);
+      result.set(book.id, value);
       result.set(entry.id, ['entry', group.id, book.id, previousItem]);
       previousItem = entry.id;
     }
@@ -37,11 +40,19 @@ function records(data) {
   return result;
 }
 
+// 已经携带备注的记录不能退回三项。整条删除仍然使用 null。
+function checkNoteTransition(from, to) {
+  if (from?.[0] === 'book' && from.length === 4 && to?.[0] === 'book') requireSafe(to.length === 4);
+}
+
 function changesBetween(before, after) {
   const changes = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const from = before.get(key) ?? null, to = after.get(key) ?? null;
-    if (!equal(from, to)) changes.push([key, from, to]);
+    if (!equal(from, to)) {
+      checkNoteTransition(from, to);
+      changes.push([key, from, to]);
+    }
   }
   return changes;
 }
@@ -63,12 +74,14 @@ function ordered(pairs) {
 
 function library(rows) {
   const categories = [], entries = new Map(), books = {};
-  for (const [id, [kind, a, b, previous]] of rows) {
-    if (kind === 'book') books[id] = { id, title: a, url: b };
-    else if (kind === 'group') categories.push([b, { id, name: a, items: [] }]);
+  for (const [id, [kind, a, b, extra]] of rows) {
+    if (kind === 'book') {
+      books[id] = { id, title: a, url: b };
+      if (extra !== undefined) books[id].note = extra;
+    } else if (kind === 'group') categories.push([b, { id, name: a, items: [] }]);
     else {
       if (!entries.has(a)) entries.set(a, []);
-      entries.get(a).push([previous, { id, bookId: b }]);
+      entries.get(a).push([extra, { id, bookId: b }]);
     }
   }
   const groups = ordered(categories);
@@ -134,6 +147,7 @@ async function replay(fileId, rows) {
     if (parent !== result.head) continue;
     for (const [key, from, to] of changes) {
       requireSafe(equal(values.get(key) ?? null, from));
+      checkNoteTransition(from, to);
       if (to === null) values.delete(key);
       else values.set(key, to);
     }

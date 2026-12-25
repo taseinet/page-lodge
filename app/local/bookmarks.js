@@ -64,6 +64,7 @@ export function checkLibrary(data) {
   for (const [id, book] of Object.entries(data.books)) {
     uniqueId(id);
     check(id === book.id && typeof book.title === 'string' && book.title.trim());
+    check(book.note === undefined || (typeof book.note === 'string' && Array.from(book.note).length <= 100));
     check(book.url && web(book.url) === book.url && !urls.has(book.url));
     urls.add(book.url);
   }
@@ -96,15 +97,21 @@ export function append(data, g, title, url, known = byUrl(data)) {
     known.set(url, book);
   }
   g.items.push({ id: uid(), bookId: book.id });
+  return book;
 }
 
 // 导入预览已排除同分类重复项，提交时还会核对预览所依据的版本。
-export function importItems(data, items) {
+export function importItems(data, items, notes = new Map()) {
   const names = new Map(data.groups.map(g => [g.name, g]));
   const known = byUrl(data);
   for (const { title, url, folder } of items) {
     if (!names.has(folder)) names.set(folder, addGroup(data, folder));
     append(data, names.get(folder), title, url, known);
+  }
+  // 备注按网址补空，可能没有任何新增入口。
+  for (const [url, note] of notes) {
+    const book = known.get(url);
+    if (!book.note) book.note = note;
   }
 }
 
@@ -191,21 +198,26 @@ export function emptyTrash(data) {
   data.deletions = data.deletions.filter(item => !ids.has(item.id));
 }
 
-export function restoreBook(data, id, { fromTrash = false, unfiledName = '待整理' } = {}) {
+export function restoreBook(data, id, { fromTrash = false, unfiledName = '待整理', noteSource } = {}) {
   const removal = (fromTrash ? data.trash : data.deletions)?.find(d => d.id === id);
   if (fromTrash && !removal) return '这条记录已不在回收站中';
   if (!fromTrash && (!removal || removal.expires <= Date.now())) return '已超过撤销时间';
   const { book, positions } = removal;
+  // 先解决备注冲突，再恢复入口。仅撤销移除时绝不写回快照中的内容。
+  const current = removal.removedFrom ? data.books[book.id] : byUrl(data).get(book.url) || book;
+  if (!current) return '书签已删除，无法恢复此分类中的副本';
+  if (!removal.removedFrom && current.note && book.note && current.note !== book.note &&
+      !['current', 'trash'].includes(noteSource)) return '请选择要保留的备注。';
   const destinations = positions.filter(p => group(data, p.groupId));
   if (!destinations.length) {
     if (removal.removedFrom) return '原分类已删除，无法恢复到原位置';
     const target = data.groups.find(g => g.name === unfiledName) || addGroup(data, unfiledName);
     destinations.push({ groupId: target.id, entry: positions[0].entry, index: target.items.length });
   }
-  // 仅恢复入口时以稳定标识取最新内容，不能写回旧网址或复活后来删除的书签。
-  const current = removal.removedFrom ? data.books[book.id] : byUrl(data).get(book.url) || book;
-  if (!current) return '书签已删除，无法恢复此分类中的副本';
-  if (!removal.removedFrom) data.books[current.id] = current;
+  if (!removal.removedFrom) {
+    if (book.note && (!current.note || noteSource === 'trash')) current.note = book.note;
+    data.books[current.id] = current;
+  }
   for (const p of destinations) {
     const g = group(data, p.groupId);
     if (hasBook(g, current.id)) continue;

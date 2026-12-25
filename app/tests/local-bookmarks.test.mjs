@@ -111,6 +111,7 @@ test('B02–06、L03 新安装为空，副本联动、阻止冲突、跨重载�
   await submit(page);
   assert.match(await error(page), /HTTP/);
   await cancel(page);
+  await page.locator('[data-discard]').click();
   await add(page, '工作邮箱', 'mail', '工作');
   await add(page, '工具', 'tool');
   await action(page, 'category');
@@ -174,7 +175,7 @@ test('I01–02、B11 取消、非法网址、重复导入及分类迁移都保�
   await cancel(page);
   await page.locator('[data-do="catMenu"]').nth(1).click();
   await action(page, 'deleteCategory');
-  assert.match(await page.locator('dialog .notice').textContent(), /1 条重复.*2 条书签/);
+  assert.match(await page.locator('dialog .notice:visible').textContent(), /1 条重复.*2 条书签/);
   await submit(page);
   await closed(page);
   await page.reload();
@@ -203,6 +204,7 @@ test('L04–05 多个标签页同时添加均保留，旧表单拒绝覆盖且�
   assert.match(await error(other), /其他标签页/);
   assert.equal(await title(other).inputValue(), '旧窗口草稿');
   await cancel(other);
+  await other.locator('[data-discard]').click();
   await other.getByText('已提交的修改', { exact: true }).waitFor();
   assert.deepEqual(await titles(other), await titles(page));
 });

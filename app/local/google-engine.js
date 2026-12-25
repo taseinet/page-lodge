@@ -13,7 +13,10 @@ const emptyRemote = () => ({ shared: { revision: 0, books: {}, groups: [], delet
 // 字典属性的插入顺序不影响书签内容，排序只取分类和入口顺序。
 function equivalent(a, b) {
   return same(a.groups, b.groups) && Object.keys(a.books).length === Object.keys(b.books).length &&
-    Object.values(a.books).every(book => book.title === b.books[book.id]?.title && book.url === b.books[book.id]?.url);
+    Object.values(a.books).every(book => {
+      const other = b.books[book.id];
+      return book.title === other?.title && book.url === other.url && book.note === other.note;
+    });
 }
 
 function baseline(record, remote) {
@@ -178,7 +181,7 @@ export function createEngine({ db, identity, request, notify, now = Date.now }) 
     try {
       result = local.google
         ? reconcile(local, baseline(await get('google-sync'), remote), remote.shared, local.google.groupIds)
-        : firstSync(local, remote.shared);
+        : firstSync(local, remote.shared, message.noteChoices === undefined ? {} : message.noteChoices);
     } catch (error) {
       if (!local.google || !error.conflicts?.length) throw error;
       // 由用户确认恢复原绑定后继续处理冲突，保留上次共同版本及未核对的发送记录。

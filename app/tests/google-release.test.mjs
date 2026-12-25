@@ -115,10 +115,13 @@ test('E15 关闭书签页后，快捷收藏取消不上传，保存后按选定�
     if (name !== '云端') await title.fill('临时收藏');
     else assert.equal(await title.inputValue(), '临时收藏');
     assert.equal(await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'preview' })), undefined);
+    if (name !== '云端') await popup.locator('textarea[name=note]').fill('本机备注\n续费与发票');
     if (name !== '取消') await popup.locator('dialog [name=group]').selectOption({ label: name });
+    else await popup.locator('dialog .dialog-actions [data-do=close]').click();
+    assert.equal(await popup.locator('.note-sync').isVisible(), name === '云端');
     assert.equal(await writes(), before);
     await Promise.all([popup.waitForEvent('close'), name === '取消'
-      ? popup.locator('dialog .dialog-actions [data-do=close]').click() : popup.locator('dialog button[type=submit]').click()]);
+      ? popup.locator('[data-discard]').click() : popup.locator('dialog button[type=submit]').click()]);
   }
   for (let i = 0; i < 100 && await writes() === before; i++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await writes(), before + 1);

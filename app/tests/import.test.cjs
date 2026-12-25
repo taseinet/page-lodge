@@ -257,6 +257,86 @@ test('I02、V05、V06 忽略脚本和外链资源，危险协议不落库，标�
     assert.equal(await tile.locator('b').count(), 0);
 });
 
+test('E12 同网址的备注按原文去重，选定后才截取，零新增入口也能补空', async t => {
+    const page = await openPage(t);
+    const url = 'https://example.invalid/' + 'long'.repeat(30);
+    const item = link(url, '原名称');
+    const initial = await importFile(page, folder('甲', item) + folder('乙', item));
+    const long = '長'.repeat(99) + '😀' + '超出后仍可复制';
+    const short = '<DD>原文 &lt;img&gt; &amp; &#10;第二行</DD>';
+    const body = folder('甲', item + '<DD></DD>' + item + short)
+        + folder('乙', item + short + link(url.replace('example.invalid', 'EXAMPLE.invalid:443'), '另一个名称') + '<DD>' + long + '</DD>');
+    await page.setViewportSize({ width: 320, height: 540 });
+    assert.match(await preview(page, body), /待导入 0 条.*重复 4 条/);
+    const include = page.locator('dialog [name=importNotes]');
+    const info = page.locator('.import-notes [role=status]');
+    assert.ok(await include.isChecked());
+    assert.match(await info.innerText(), /补充 1 条.*保留 0 条.*1 个网址/);
+    assert.doesNotMatch(await info.innerText(), /100/);
+    await page.locator('.import-notes summary').click();
+    const radios = page.locator('.import-notes input');
+    assert.equal(await radios.count(), 2);
+    assert.ok(await radios.first().isChecked());
+    assert.deepEqual(await page.locator('.import-notes label').allTextContents(), ['甲、乙', '乙']);
+    assert.deepEqual(await page.locator('.import-notes details p').allTextContents(), ['原文 <img> & \n第二行', long]);
+    assert.equal(await page.locator('.import-notes img').count(), 0);
+    assert.ok(await page.locator('.import-notes details>div').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await radios.last().check();
+    assert.match(await info.innerText(), /1 条备注将只保留前 100 个字符/);
+    await include.uncheck();
+    assert.ok(await submit(page).isDisabled());
+    assert.ok(await page.locator('.import-notes').isHidden());
+    await cancel(page);
+    assert.deepEqual(await snapshot(page), initial);
+
+    await preview(page, body);
+    assert.ok(await include.isChecked());
+    assert.ok(await radios.first().isChecked());
+    await page.locator('.import-notes summary').click();
+    await radios.last().check();
+    await submit(page).click();
+    const after = await snapshot(page);
+    assert.deepEqual(after.groups, initial.groups);
+    const book = Object.values(after.books).find(b => b.url === url);
+    assert.equal(book.note, '長'.repeat(99) + '😀');
+    assert.equal(book.title, '原名称');
+    await preview(page, body);
+    assert.match(await info.innerText(), /补充 0 条.*保留 1 条/);
+    assert.ok(await submit(page).isDisabled());
+    assert.ok(await page.locator('.import-notes details').isHidden());
+    await cancel(page);
+    assert.deepEqual(await snapshot(page), after);
+});
+
+test('E12 更换文件重置选项，不导入备注仍可添加书签，本机非空备注始终优先', async t => {
+    const page = await openPage(t);
+    const url = 'https://example.invalid/source';
+    const item = link(url, '文件标题');
+    // 省略 </DD> 的文件也要忽略下一条前面的缩进。
+    const body = folder('资料', item + '<DD>第一份\n    ' + item + '<DD>第二份\n');
+    const include = page.locator('dialog [name=importNotes]');
+    await preview(page, item);
+    assert.ok(await include.isHidden());
+    await choose(page, html(body));
+    await include.uncheck();
+    await choose(page, html(body));
+    assert.ok(await include.isChecked());
+    await include.uncheck();
+    await submit(page).click();
+    const find = db => Object.values(db.books).find(b => b.url === url);
+    assert.ok(!find(await snapshot(page)).note);
+    assert.equal(find(await importFile(page, body)).note, '第一份');
+    const next = await importFile(page, folder('新分类', item + '<DD>不应覆盖</DD>'));
+    assert.equal(find(next).note, '第一份');
+    assert.equal(next.groups.at(-1).items[0].bookId, find(next).id);
+    await preview(page, folder('资料', item + '<DD>测试内容</DD>'));
+    await choose(page, html(item));
+    assert.ok(await include.isHidden());
+    assert.ok(await page.locator('.import-notes').isHidden());
+    await submit(page).click();
+    assert.equal(find(await snapshot(page)).note, '第一份');
+});
+
 test('示例页刷新后保留分类和推荐，偏好不会创建书签副本', async t => {
     const page = await openPage(t);
     await page.locator('.filters').getByText('开发工具').click();

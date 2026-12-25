@@ -72,6 +72,22 @@ test('首次合并 G05：未设置时包含空分类、查询参数和锚点，�
   assert.deepEqual(planFirstMerge(local, emptyLibrary()).merged.groups, []);
 });
 
+test('E12 云端同网址使书签新增共享入口，预览提示并计入合并；全不选时不传本机备注', () => {
+  const local = library({ 本机: [['本机甲', 'a'], ['本机乙', 'b']], 工作: [] });
+  const cloud = library({ 资料: [['云端甲', 'a']] });
+  const [a, b] = Object.values(local.books);
+  a.note = '共享前提示';
+  b.note = '仅本机';
+  local.includedGroups = [];
+  assert.deepEqual(planFirstMerge(local, cloud).merged.books, cloud.books);
+  local.includedGroups = [local.groups[1].id];
+  const { counts, merged, addedNotes } = planFirstMerge(local, cloud);
+  assert.ok(addedNotes);
+  assert.deepEqual(counts, { local: 1, cloud: 1, duplicate: 1, total: 1 });
+  assert.equal(Object.values(merged.books)[0].note, a.note);
+  assert.doesNotMatch(JSON.stringify(merged), /本机/);
+});
+
 test('首次合并 S09：独立排序下两级本机顺序变化不改变候选，云端原有顺序不变', () => {
   const local = library({ 资料: [['甲', 'a'], ['乙', 'b']], 阅读: [['丙', 'c'], ['丁', 'd']], 工作: [] });
   const cloud = library({ 云端: [], 资料: [['戊', 'e'], ['己', 'f']] });

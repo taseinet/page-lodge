@@ -43,10 +43,11 @@ async function submit(page) {
   await closed(page);
 }
 
-async function add(page, title, path, group) {
+async function add(page, title, path, group, note) {
   await page.locator('.book-tools [data-do=book]').click();
   await page.locator('dialog [name=url]').fill('https://example.invalid/' + path);
   await page.locator('dialog [name=title]').fill(title);
+  if (note) await page.locator('dialog [name=note]').fill(note);
   if (group) await page.locator('dialog [name=firstGroup]').fill(group);
   await submit(page);
 }
@@ -174,8 +175,8 @@ test('G02、G06、G07 空白首次确认、自动同步、断网编辑与重启�
 // 向另一个独立配置只复制虚构的表记录，不复制本机书签、偏好或连接状态。
 async function copyTable(t, page) {
   const { table } = await state(page);
-  const { page: other } = await start(t);
-  await other.evaluate(async record => {
+  const session = await start(t);
+  await session.page.evaluate(async record => {
     const db = await (await import('./idb.js')).openDB('pagelodge-local');
     try {
       await db.put('libraries', record, ['offline-preview', record.account]);
@@ -183,7 +184,7 @@ async function copyTable(t, page) {
       db.close();
     }
   }, table);
-  return other;
+  return session;
 }
 
 test('G04、G05 空白新配置确认前不载入，确认后可从同一新标签页继续编辑', async t => {
@@ -191,7 +192,7 @@ test('G04、G05 空白新配置确认前不载入，确认后可从同一新标�
   await add(page, '模拟表书签', 'saved', '工作');
   await connect(page, true);
   await submit(page);
-  const other = await copyTable(t, page);
+  const { page: other } = await copyTable(t, page);
   await connect(other, true);
   assert.equal(await button(other).textContent(), '使用已有书签');
   assert.deepEqual(names((await state(other)).local), []);
@@ -209,7 +210,7 @@ test('G05 预览重复网址和合并数量，取消时双方不变，确认一�
   await add(page, '表内名称', 'same', '工作');
   await connect(page, true);
   await submit(page);
-  const other = await copyTable(t, page);
+  const { page: other } = await copyTable(t, page);
   await add(other, '本机独有', 'extra', '工作');
   await add(other, '本机名称', 'same');
   const before = await state(other);
@@ -224,6 +225,50 @@ test('G05 预览重复网址和合并数量，取消时双方不变，确认一�
   await synced(other);
   assert.deepEqual(await titles(other), ['表内名称', '本机独有']);
   assert.deepEqual(names((await state(other)).table.shared), ['表内名称', '本机独有']);
+});
+
+test('E12 首次合并在确认前选择备注，取消保留双方。只改备注离线重启后继续同步', async t => {
+  const { page } = await start(t);
+  const local = '本机\n' + '原'.repeat(97), cloud = '云端\n<原文>';
+  await add(page, '表内名称', 'same', '工作', cloud);
+  await connect(page, true);
+  await submit(page);
+  const { page: other, restart } = await copyTable(t, page);
+  await other.setViewportSize({ width: 320, height: 640 });
+  await add(other, '本机名称', 'same', '工作', local);
+  const before = await state(other);
+  await connect(other, true);
+  const notes = other.locator('#sync-notes');
+  assert.ok(await button(other).isDisabled());
+  assert.deepEqual(await notes.locator('label bdi').allTextContents(), [local, cloud]);
+  assert.ok(await other.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await notes.locator('[value=remote]').check();
+  assert.ok(await button(other).isEnabled());
+  await other.keyboard.press('Escape');
+  await closed(other);
+  assert.deepEqual(await state(other), before);
+  await connect(other);
+  assert.ok(await button(other).isDisabled());
+  await notes.locator('[value=local]').check();
+  await submit(other);
+  await synced(other);
+  const saved = await state(other);
+  assert.equal(Object.values(saved.table.shared.books)[0].note, local);
+  assert.deepEqual(names(saved.local), ['表内名称']);
+  await online(other, false);
+  await other.locator('.tile a').first().click({ button: 'right' });
+  await other.locator('#menu [data-do=book]').click();
+  await other.locator('dialog [name=note]').fill('');
+  await submit(other);
+  const waiting = await state(other);
+  assert.ok(waiting.local.simulation.pending);
+  assert.deepEqual(waiting.table, saved.table);
+  const { page: next } = await restart();
+  next.setDefaultTimeout(5000);
+  await mode(next).filter({ hasText: '模拟 · 待同步' }).waitFor();
+  await online(next);
+  await synced(next);
+  assert.equal(Object.values((await state(next)).table.shared.books)[0].note, '');
 });
 
 test('G01、G06 离线删除按删除时的勾选状态处理，保存排序不扩大已设范围', async t => {

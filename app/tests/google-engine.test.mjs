@@ -98,6 +98,97 @@ test('拒绝授权、取消预览、更换预览或本机版本变化时不建�
   assert.equal(dev.read().groups[0].items.length, 2);
 });
 
+test('E12 首次合并按同网址比较备注。无冲突自动合并，选择前不改动双方，始终保留云端名称', async () => {
+  for (const [localNote, remoteNote, choice] of [
+    [undefined, undefined], ['', undefined], ['本机', undefined], ['', '云端'], ['同值', '同值'],
+    ['本机\n备注', '云端', 'local'], ['本机', '云端\n备注', 'remote']
+  ]) {
+    const google = fakeGoogle(), local = sample(), remote = sample();
+    if (localNote !== undefined) book(local).note = localNote;
+    if (remoteNote !== undefined) book(remote).note = remoteNote;
+    book(remote).title = '云端名称';
+    append(local, local.groups[1], book(local).title, book(local).url);
+    const a = device(google, remote), b = device(google, local);
+    await a.connect();
+    const before = structuredClone(google.files);
+    const preview = await b.preview();
+    if (choice) {
+      for (const noteChoices of [undefined, {}, { [book(remote).id]: 'other' }, { stale: 'local' }]) {
+        await assert.rejects(b.confirm(preview, { noteChoices }), { code: 'changed' });
+      }
+    }
+    assert.deepEqual(google.files, before);
+    assert.deepEqual(b.read(), local);
+    await b.confirm(preview, { noteChoices: choice ? { [book(remote).id]: choice } : {} });
+    b.restart();
+    await b.sync();
+    await a.sync();
+    assert.equal(book(a.read()).title, '云端名称');
+    assert.equal(book(a.read()).note, choice === 'local' ? localNote : remoteNote || localNote || undefined);
+    assert.equal(a.read().groups[1].items[0].bookId, book(a.read()).id);
+    assert.deepEqual(a.read().books, b.read().books);
+    assert.equal(b.read().google.pending, false);
+  }
+});
+
+test('E12 旧记录和离线修改在重启后逐字段合并，冲突中的清空可选，之后不再补回旧值', async () => {
+  const google = fakeGoogle(), a = device(google, sample()), b = device(google);
+  await a.connect();
+  await b.connect();
+  const old = structuredClone(google.files[0].rows);
+  a.edit(data => { book(data).title = '旧设备改名'; });
+  a.request = async () => { throw new Error('断网'); };
+  await a.sync();
+  assert.ok(a.read().google.pending);
+  b.edit(data => { book(data).note = '新设备\n记录🌱'; });
+  await b.sync();
+  a.restart();
+  a.request = google.request;
+  await a.sync();
+  await b.sync();
+  assert.deepEqual(google.files[0].rows.slice(0, old.length), old);
+  assert.equal(book(a.read()).title, '旧设备改名');
+  assert.equal(book(a.read()).note, '新设备\n记录🌱');
+  assert.deepEqual(a.read().books, b.read().books);
+  a.edit(data => { book(data).note = ''; });
+  b.edit(data => { book(data).note = '不同修改'; });
+  await b.sync();
+  await a.sync();
+  assert.deepEqual(a.read().google.review.conflicts.map(c => [c.kind, c.local, c.remote]), [['note', '', '不同修改']]);
+  a.restart();
+  await a.engine.resolve(answer(a, 'local'));
+  await a.sync();
+  await b.sync();
+  assert.equal(book(b.read()).note, '');
+  assert.deepEqual(a.read().books, b.read().books);
+  const written = appends(google).length;
+  await a.sync();
+  await b.sync();
+  assert.equal(appends(google).length, written);
+});
+
+test('E12 仅本机的书签及草稿不上传，添加已选分类副本后仅同步共用备注和已选入口', async () => {
+  const google = fakeGoogle(), local = sample();
+  local.groups[0].name = '私有分类';
+  book(local).note = '不公开备注';
+  book(local).draft = '尚未保存';
+  local.includedGroups = [local.groups[1].id];
+  const a = device(google, local), b = device(google);
+  await a.connect({ includedGroups: local.includedGroups });
+  await b.connect();
+  assert.doesNotMatch(JSON.stringify(google.calls), /私有分类|不公开备注|尚未保存/);
+  a.edit(data => append(data, data.groups[1], book(data).title, book(data).url));
+  await a.sync();
+  await b.sync();
+  assert.equal(book(b.read()).note, '不公开备注');
+  a.edit(data => { book(data).note = '从未勾选入口更新'; });
+  await a.sync();
+  await b.sync();
+  assert.equal(book(b.read()).note, '从未勾选入口更新');
+  assert.equal(b.read().groups.length, 1);
+  assert.doesNotMatch(JSON.stringify(google.calls), /私有分类|尚未保存/);
+});
+
 test('空库确认后才在根目录的 PageLodge/Bookmarks 建表，第二台设备和后台核对均沿用原表', async () => {
   const google = fakeGoogle(), a = device(google), b = device(google);
   const preview = await a.preview();

@@ -10,7 +10,7 @@ export const offline = true;
 export function connect(db, read, write) {
   return {
     table: () => readTable(db.transaction('libraries').store),
-    confirm: (revision, edit, table) => write(revision, edit, undefined, table),
+    confirm: (revision, edit, table, noteChoices) => write(revision, edit, undefined, table, noteChoices),
     flush: () => flushSync(db)
   };
 }
@@ -25,18 +25,18 @@ export async function readTable(store) {
   return table;
 }
 
-export function planSync(local, table) {
+export function planSync(local, table, noteChoices) {
   if (local.simulation) {
     const { fileId, version, groupIds } = local.simulation;
     if (!table || table.fileId !== fileId || table.version !== version) throw new Error('原模拟表已变化');
     const shared = nextSync(local, table.shared, groupIds);
     return { library: local, shared, counts: { total: Object.keys(shared.books).length } };
   }
-  return firstSync(local, table?.shared ?? emptyLibrary());
+  return firstSync(local, table?.shared ?? emptyLibrary(), noteChoices);
 }
 
 // 同一 IndexedDB 事务内核对预览、写入模拟表并更新本机状态。真实网络不能依赖这种原子性。
-export async function applySync(store, local, preview) {
+export async function applySync(store, local, preview, noteChoices = {}) {
   const table = await readTable(store);
   if (preview !== undefined && JSON.stringify(preview) !== JSON.stringify(table)) {
     throw new Error('预览已过期');
@@ -44,7 +44,7 @@ export async function applySync(store, local, preview) {
   if (preview !== undefined && local.groups.length && !local.groups.some(g => participates(local, g))) {
     throw new Error('未选择分类');
   }
-  const { library, shared } = planSync(local, table);
+  const { library, shared } = planSync(local, table, noteChoices);
   checkLibrary(shared);
   const fileId = table?.fileId ?? uid();
   let version = table?.version ?? 0;
@@ -86,6 +86,7 @@ export async function flushSync(db) {
 }
 
 export const copy = {
+  "noteScope": "保存后，新勾选分类中的本机书签及备注将同步到模拟表。",
   "notice": "离线验证仅使用虚构账号，不会连接 Google 或上传数据。",
   "paused": "模拟 · 已暂停",
   "pending": "模拟 · 待同步",
@@ -98,6 +99,7 @@ export const copy = {
   "total": "确认后，模拟表中将有 {0} 条书签。"
 };
 globalThis.PageLodgeI18n?.register({
+    '保存后，新勾选分类中的本机书签及备注将同步到模拟表。': ['保存すると、今回選択したカテゴリのブックマークとメモがテスト用シートに同期されます。', 'When you save, local bookmarks and notes in newly selected categories will sync to the test sheet.'],
     '离线验证仅使用虚构账号，不会连接 Google 或上传数据。': ['オフライン検証では架空のアカウントを使います。Google への接続やアップロードは行いません。', 'This offline test uses a fictional account. It won’t contact Google or upload data.'],
     '模拟 · 已暂停': ['テスト・一時停止', 'Test · Paused'],
     '模拟 · 待同步': ['テスト・同期待ち', 'Test · Pending'],

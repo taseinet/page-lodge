@@ -314,6 +314,36 @@ test('空批、起点内容不符、无效引用、超长变更均不追加', as
   assert.deepEqual(batches(service), []);
 });
 
+test('E12 旧版历史原样重放，仅为有备注或主动清空的书签追加第四项，拒绝缺字段回退', async () => {
+  const { api, file, service, remote, empty, data } = await start();
+  const id = data.groups[0].items[1].bookId;
+  await api.append(file, '', 'old', empty, data);
+  const history = structuredClone(remote.rows);
+  assert.equal(JSON.parse(history.find(row => row[2] === id)[3])[3].length, 3);
+  const after = structuredClone(data);
+  const note = '=1+2\n<纯文本>\n日本語' + '🌱'.repeat(86);
+  assert.equal(Array.from(note).length, 100);
+  after.books[id].note = note;
+  const updated = await api.append(file, 'old', 'note', data, after);
+  assert.deepEqual(updated.shared, after);
+  assert.deepEqual(remote.rows.slice(0, history.length), history);
+  assert.equal(remote.rows.length, history.length + 1);
+  assert.equal(JSON.parse(remote.rows.at(-1)[3])[3][3], note);
+  for (const bad of [null, {}, note + '🌱', undefined]) {
+    const damaged = structuredClone(after);
+    if (bad === undefined) delete damaged.books[id].note;
+    else damaged.books[id].note = bad;
+    await unsafe(api.append(file, 'note', 'bad', after, damaged));
+  }
+  assert.equal(batches(service).length, 2);
+  const cleared = structuredClone(after);
+  cleared.books[id].note = '';
+  await api.append(file, 'note', 'clear', after, cleared);
+  assert.equal(JSON.parse(remote.rows.at(-1)[3])[3][3], '');
+  assert.deepEqual((await api.read(file)).shared, cleared);
+  assert.equal((await api.append(file, 'clear', 'remove', cleared, empty)).head, 'remove');
+});
+
 test('V03 写入回执不符或回读缺失时不报成功，也不再次发送', async () => {
   for (const rejected of ['receipt', 'missing']) {
     const { service, remote, file, empty, data } = await start();

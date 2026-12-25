@@ -21,15 +21,35 @@ window.bookmarkPaint = function (main, accent) {
 };
 
 // 原型与本地版共用书签横条。分类选择与点击次数单独保存在本机，不写入书签副本。
-window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, displayGroups, selectedGroup, searching, web, esc, button, icon, toast, loadIcons }) {
+window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, books, groupsFor, displayGroups, selectedGroup, searching, web, esc, button, icon, toast, loadIcons, willSyncNote }) {
   const { t } = window.PageLodgeI18n;
   window.PageLodgeI18n.register({
     '已收藏「{0}」，所在分类为{1}。': ['「{0}」はすでに{1}に保存されています。','“{0}” is already saved in {1}. '],
-    '选择其他分类可添加副本，沿用原名称。': ['別のカテゴリにも同じ名前で追加できます。','Choose another category to add a copy with the same name.'],
+    '选择其他分类可添加副本，沿用原名称和备注。': ['別のカテゴリにも同じ名前とメモで追加できます。','Choose another category to add a copy with the same name and note.'],
+    '备注（选填）': ['メモ（任意）','Note (optional)'],
+    '备注最多 100 个字符，请缩短后再保存。': ['メモは100文字以内にしてください。','Shorten the note to 100 characters or fewer to save.'],
+    '编辑原书签': ['登録済みのブックマークを編集','Edit existing bookmark'],
+    '追加刚才填写的备注': ['入力したメモを追記','Append the note I just entered'],
+    '保存修改': ['変更を保存','Save changes'],
+    '放弃未保存的修改？': ['未保存の変更を破棄しますか？','Discard unsaved changes?'],
+    '继续编辑': ['編集を続ける','Keep editing'],
+    '放弃修改': ['変更を破棄','Discard changes'],
+    '添加后，此书签及备注将同步到 Google 表格。': ['追加すると、このブックマークとメモが Google スプレッドシートに同期されます。','Adding this bookmark will sync it and its note to Google Sheets.'],
+    '保存后，移入的书签及备注将同步到 Google 表格。': ['保存すると、移動したブックマークとメモが Google スプレッドシートに同期されます。','Saving will sync the moved bookmarks and their notes to Google Sheets.'],
+    '移入后，此书签及备注将同步到 Google 表格。': ['移動すると、このブックマークとメモが Google スプレッドシートに同期されます。','Moving this bookmark will sync it and its note to Google Sheets.'],
+    '恢复后，此书签及备注将同步到 Google 表格。': ['復元すると、このブックマークとメモが Google スプレッドシートに同期されます。','Restoring this bookmark will sync it and its note to Google Sheets.'],
+    '选择要保留的备注': ['残すメモを選択','Choose which note to keep'],
+    '现有书签': ['現在のブックマーク','Current bookmark'],
+    '回收站中的书签': ['ゴミ箱のブックマーク','Bookmark in trash'],
+    '请选择要保留的备注。': ['残すメモを選択してください。','Choose which note to keep.'],
+    '此书签也在已勾选的分类中。从任一入口修改名称、网址或备注都会同步。': ['同期対象のカテゴリにもあるため、どこで変更しても名前、URL、メモが同期されます。','This bookmark is also in a synced category. Changes to its name, URL or note will sync from any copy. '],
     '该域名下有 {0} 条相关书签': ['関連ブックマーク（{0} 件）','Related bookmarks ({0})'],
     '查看全部': ['すべて表示','Show all'],
     '收起': ['折りたたむ','Show less'],
     '在新标签页打开': ['新しいタブで開く','Open in a new tab'],
+    '显示备注': ['メモを表示', 'Show note'],
+    '显示书签名称': ['ブックマーク名を表示', 'Show bookmark name'],
+    '收起备注': ['メモを閉じる', 'Hide note'],
     '查找分类': ['カテゴリを検索', 'Find a category'],
     '没有匹配的分类': ['一致するカテゴリがありません', 'No matching categories']
   });
@@ -46,7 +66,7 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
           const url = web(book.url);
           if (!url) continue;
           const { hostname, pathname } = new URL(url);
-          row = { url, pathname, title: book.title, categories: [] };
+          row = { url, pathname, title: book.title, note: book.note, categories: [] };
           byId.set(bookId, row);
           if (!byHost.has(hostname)) byHost.set(hostname, []);
           byHost.get(hostname).push(row);
@@ -75,12 +95,21 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
       list.innerHTML = (expanded ? matches : matches.slice(0, 3)).map(row => {
         const names = esc(row.categories.join(t('、')));
         return `<li><a class="ellipsis" target="_blank" rel="noopener noreferrer" href="${esc(row.url)}"
-          title="${esc(row.title)} · ${esc(row.url)}" aria-description="${t('在新标签页打开')}">${esc(row.title)}</a>
+          title="${esc(row.title)} · ${esc(row.url)}" aria-description="${t('在新标签页打开')}">${esc(row.showNote ? singleLine(row.note) : row.title)}</a>
+          ${noteToggle(row, row.showNote)}
           <span class="ellipsis" title="${names}">${names}</span></li>`;
       }).join('');
       list.scrollTop = 0;
     }
     toggle.onclick = () => render(toggle.getAttribute('aria-expanded') !== 'true');
+    list.onclick = event => {
+      const target = event.target.closest('.note-toggle');
+      if (!target) return;
+      const row = matches[Array.from(list.children).indexOf(target.parentElement)];
+      row.showNote = !row.showNote;
+      target.previousElementSibling.textContent = row.showNote ? singleLine(row.note) : row.title;
+      updateToggle(target, row.showNote);
+    };
     return address => {
       // 匹配时保留 www 等完整主机名。仅参数、锚点不同的同路径页面不列入提醒。
       const parsed = address && new URL(address);
@@ -97,61 +126,282 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     };
   }
 
-  // 输入和粘贴都沿用保存时的网址规则。切回新网址时恢复尚未提交的名称。
-  function watchBookmarkUrl(form, item, index, categoryNames, domain) {
-    const { url, title, group } = form.elements;
+  // 保留表单本身和原焦点。原生窗口关闭只能使用浏览器的离开提示。
+  function protectChanges(form, changed, leave) {
+    const dialog = form.closest('dialog');
+    const events = new AbortController();
+    const { signal } = events;
+    let resume;
+    function cancel(event) {
+      if (event.defaultPrevented || !form.isConnected) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (resume) return resume();
+      if (!changed()) return leave();
+      const focused = document.activeElement;
+      const prompt = document.createElement('div');
+      prompt.innerHTML = `<h2 id="discard-title">${t('放弃未保存的修改？')}</h2>
+        <div class="dialog-actions">
+          <button type="button" class="action primary" data-keep>${t('继续编辑')}</button>
+          <button type="button" class="action danger" data-discard>${t('放弃修改')}</button>
+        </div>`;
+      form.hidden = true;
+      form.after(prompt);
+      dialog.setAttribute('aria-labelledby', 'discard-title');
+      resume = () => {
+        prompt.remove();
+        form.hidden = false;
+        dialog.setAttribute('aria-labelledby', 'dialog-title');
+        resume = null;
+        focused.focus();
+      };
+      const keep = prompt.querySelector('[data-keep]');
+      keep.onclick = resume;
+      prompt.querySelector('[data-discard]').onclick = () => { resume(); leave(); };
+      keep.focus();
+    }
+    dialog.addEventListener('cancel', cancel, { signal });
+    form.addEventListener('click', event => {
+      if (event.target.closest('[data-do=close]')) cancel(event);
+    });
+    window.addEventListener('beforeunload', event => {
+      if (dialog.open && form.isConnected && changed()) event.preventDefault();
+    }, { signal });
+    dialog.addEventListener('close', () => events.abort(), { once: true });
+  }
+
+  function syncHint(form, moving = false) {
+    const hint = document.createElement('p');
+    hint.className = 'notice note-sync';
+    hint.setAttribute('role', 'status');
+    hint.textContent = moving ? t('保存后，移入的书签及备注将同步到 Google 表格。') : t('添加后，此书签及备注将同步到 Google 表格。');
+    form.querySelector('.dialog-actions').before(hint);
+    hint.hidden = true;
+    return hint;
+  }
+
+  function watchCopy(form, book) {
+    const select = form.elements.group, initial = select.value;
+    const hint = syncHint(form);
+    const refresh = () => { hint.hidden = !willSyncNote(book, displayGroups().find(g => g.id === select.value)); };
+    select.addEventListener('change', refresh);
+    refresh();
+    protectChanges(form, () => initial !== select.value, () => form.closest('dialog').close());
+  }
+
+  // 查重时保留当前窗口的输入。编辑原书签只提交名称和备注，不提交目标分类。
+  function setupBookmarkForm(form, item, index, categoryNames, domain, saveOriginal) {
+    enableGroupSearch(form);
+    const { url, title, group, firstGroup } = form.elements;
+    const groupField = (group || firstGroup).closest('.field');
     const groupCount = group?.options.length ?? 0;
+    const heading = form.querySelector('h2'), caption = heading.textContent;
     const hint = document.createElement('p');
     hint.className = 'notice duplicate';
     hint.id = 'duplicate-hint';
     hint.setAttribute('role', 'status');
     url.parentElement.after(hint);
-    const related = item ? null : relatedNotice(hint);
+    let related = item ? null : relatedNotice(hint);
     url.setAttribute('aria-describedby', item ? hint.id : 'duplicate-hint related-summary');
     const submit = form.querySelector('[type=submit]');
-    let draft, existingGroups = [];
-    function updateDestination() {
-      submit.disabled = existingGroups.some(g => g.id === group.value);
+    const sync = syncHint(form, !!item);
+    title.closest('.field').insertAdjacentHTML('afterend', `
+      <label class="field note-field"><span>${t('备注（选填）')}<span class="note-count" aria-hidden="true"></span></span>
+        <textarea name="note" rows="1" autocomplete="off" aria-errormessage="note-limit"></textarea>
+        <span class="note-error" role="alert" id="note-limit" hidden>${t('备注最多 100 个字符，请缩短后再保存。')}</span>
+      </label>
+      <div class="note-actions" hidden>
+        <button type="button" data-edit-original>${t('编辑原书签')}</button>
+        <button type="button" data-append-note>${t('追加刚才填写的备注')}</button>
+      </div>`);
+    const note = form.elements.note, count = form.querySelector('.note-count');
+    const limit = form.querySelector('#note-limit'), actions = form.querySelector('.note-actions');
+    const edit = actions.querySelector('[data-edit-original]'), append = actions.querySelector('[data-append-note]');
+    note.value = item?.note ?? '';
+    const initialUrl = url.value, initialGroup = (group || firstGroup).value;
+    const values = () => ({ title: title.value, note: note.value });
+    const initial = values();
+    let draft, duplicate, editing = false, existingGroups = [];
+    function update() {
+      const size = Array.from(note.value).length;
+      count.textContent = size > 80 ? size + ' / 100' : '';
+      limit.hidden = size <= 100;
+      note.setAttribute('aria-invalid', String(!limit.hidden));
+      submit.disabled = !limit.hidden || (!editing && existingGroups.some(g => g.id === group.value));
+      const book = item || duplicate;
+      sync.hidden = editing || !book || !willSyncNote({ ...book, note: note.value }, displayGroups().find(g => g.id === group?.value));
     }
     function check() {
       const address = web(url.value);
       const book = index.get(address);
-      const duplicate = book && book !== item;
+      const matched = book && book !== item;
       title.placeholder = address ? domain(address) : t('留空时使用网站域名');
-      hint.hidden = !duplicate;
+      hint.hidden = !matched;
       hint.textContent = '';
-      related?.(duplicate ? '' : address);
+      related?.(matched ? '' : address);
       existingGroups = [];
-      if (duplicate) {
+      duplicate = !item && matched ? book : null;
+      if (matched) {
         const used = groupsFor(book.id);
         hint.textContent = t('已收藏「{0}」，所在分类为{1}。', book.title, categoryNames(used));
-        if (!item) {
+        if (duplicate) {
           existingGroups = used;
           hint.textContent += used.length < groupCount
-            ? t('选择其他分类可添加副本，沿用原名称。') : t('所有分类都已有这个网址');
-          if (!title.readOnly) draft = title.value;
-          title.readOnly = true;
+            ? t('选择其他分类可添加副本，沿用原名称和备注。') : t('所有分类都已有这个网址');
+          draft ??= values();
           title.value = book.title;
+          note.value = book.note ?? '';
         }
-      } else if (title.readOnly) {
-        title.readOnly = false;
-        title.value = draft;
+      } else if (draft) {
+        title.value = draft.title;
+        note.value = draft.note;
+        draft = null;
       }
-      submit.textContent = title.readOnly ? t('添加副本') : t('保存');
-      updateDestination();
+      actions.hidden = !duplicate;
+      edit.hidden = false;
+      append.hidden = true;
+      title.readOnly = note.readOnly = !!duplicate;
+      submit.textContent = duplicate ? t('添加副本') : t('保存');
+      update();
     }
+    function returnToAdd() {
+      editing = false;
+      url.readOnly = groupField.hidden = false;
+      for (const input of groupField.querySelectorAll('input')) input.disabled = false;
+      heading.textContent = caption;
+      form.querySelector('.error').hidden = true;
+      check();
+      edit.focus();
+    }
+    edit.onclick = () => {
+      editing = true;
+      url.readOnly = hint.hidden = groupField.hidden = true;
+      for (const input of groupField.querySelectorAll('input')) input.disabled = true;
+      title.readOnly = note.readOnly = false;
+      edit.hidden = true;
+      actions.hidden = append.hidden = !draft.note;
+      heading.textContent = t('编辑原书签');
+      submit.textContent = t('保存修改');
+      update();
+      note.focus();
+    };
+    append.onclick = () => {
+      note.value += (note.value ? '\n' : '') + draft.note;
+      actions.hidden = true;
+      update();
+      note.focus();
+      note.setSelectionRange(note.value.length, note.value.length);
+    };
+    form.addEventListener('submit', async event => {
+      if (!editing && limit.hidden) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!limit.hidden) return note.focus();
+      const saved = await saveOriginal(duplicate, title.value.trim() || domain(duplicate.url), note.value);
+      if (!saved) return;
+      index.set(saved.url, saved);
+      form.querySelector('.related').remove();
+      related = relatedNotice(hint);
+      returnToAdd();
+    }, true);
+    protectChanges(form, () => {
+      if (editing) return title.value !== duplicate.title || note.value !== (duplicate.note ?? '');
+      const current = draft || values();
+      return url.value !== initialUrl || current.title !== initial.title || current.note !== initial.note ||
+        (group || firstGroup).value !== initialGroup;
+    }, () => editing ? returnToAdd() : form.closest('dialog').close());
     url.addEventListener('input', check);
-    group?.addEventListener('change', updateDestination);
-    form.addEventListener('input', updateDestination);
+    group?.addEventListener('change', update);
+    form.addEventListener('input', update);
     check();
   }
-  // 每轮筛选只分词一次。每个词都要在同一个书签入口的名称、网址或分类中出现。
+
+  function chooseRestoreNote(modal, current, removed, restore) {
+    const choice = (key, label, text) => `<label class="restore-note">
+      <input type="radio" name="source" value="${key}" required>
+      <span><strong>${label}</strong>${esc(text)}</span></label>`;
+    const form = modal(t('选择要保留的备注'), `<p class="muted">${esc(current.title)}</p>` +
+      choice('current', t('现有书签'), current.note) + choice('trash', t('回收站中的书签'), removed.note),
+      data => { restore(data.get('source')); return false; }, t('恢复'));
+    form.querySelector('input').focus();
+  }
+  // 每轮筛选只分词一次。分类查找和书签搜索均要求所有词命中。
   function matcher(query) {
     const words = query.trim().toLocaleLowerCase().split(/\s+/);
     return (...values) => {
       const text = values.join(' ').toLocaleLowerCase();
       return words.every(word => text.includes(word));
     };
+  }
+
+  // 卡片的选择仅存于当前页面。搜索中的手动切换与搜索前分开，改词后重新判断。
+  const noteLayers = new Set(), searchLayers = new Map(), needsNote = new Set();
+  let activeQuery = '', words = [];
+  function matchBookmarks(query) {
+    if (activeQuery !== query) {
+      activeQuery = query;
+      words = [...new Set(query.split(/\s+/))];
+      searchLayers.clear();
+    }
+    needsNote.clear();
+    const library = books();
+    return (entry, category) => {
+      if (!query) return true;
+      const book = library[entry.bookId];
+      const text = [book.title, book.url, category].join(' ').toLocaleLowerCase();
+      if (words.every(word => text.includes(word))) return true;
+      if (!book.note) return false;
+      const note = book.note.toLocaleLowerCase();
+      if (!words.every(word => text.includes(word) || note.includes(word))) return false;
+      needsNote.add(entry.id);
+      return true;
+    };
+  }
+
+  const singleLine = note => note.replace(/\r\n?|\n/g, ' ');
+  // 每个不同的词先取第一处命中，再给命中点分配上下文。按原文字符截取，不拆开表情。
+  function noteSummary(note) {
+    const text = singleLine(note);
+    if (!activeQuery) return esc(text);
+    const lower = text.toLocaleLowerCase(), chars = Array.from(text), offsets = [];
+    chars.forEach((ch, i) => {
+      for (let j = 0; j < ch.toLocaleLowerCase().length; j++) offsets.push(i);
+    });
+    const hits = [];
+    for (const word of words) {
+      const pos = lower.indexOf(word);
+      if (pos >= 0) hits.push([offsets[pos], offsets[pos + word.length - 1] + 1]);
+    }
+    if (!hits.length) return esc(text);
+    const length = hits.reduce((sum, [start, end]) => sum + end - start, 0);
+    const context = Math.max(0, Math.floor((18 - length - hits.length) / (2 * hits.length)));
+    const visible = Array(chars.length).fill(chars.length <= 18);
+    const marked = Array(chars.length).fill(false);
+    for (const [start, end] of hits) {
+      visible.fill(true, Math.max(0, start - context), end + context);
+      marked.fill(true, start, end);
+    }
+    return chars.map((ch, i) => {
+      if (!visible[i]) return !i || visible[i - 1] ? '…' : '';
+      if (!marked[i]) return esc(ch);
+      return (marked[i - 1] ? '' : '<mark>') + esc(ch) + (marked[i + 1] ? '' : '</mark>');
+    }).join('');
+  }
+
+  function toggleLabel(open, trash) {
+    return !open ? t('显示备注') : trash ? t('收起备注') : t('显示书签名称');
+  }
+  function noteToggle(book, open = false, controls = '') {
+    if (!book.note) return '';
+    const label = toggleLabel(open, controls);
+    const state = controls ? `aria-expanded="false" aria-controls="${controls}"` : `aria-pressed="${open}"`;
+    return `<button type="button" class="note-toggle" ${state} aria-label="${label}" title="${label}"
+      aria-description="${esc(book.title)}">${icon('file')}</button>`;
+  }
+  function updateToggle(target, open) {
+    const trash = target.hasAttribute('aria-controls');
+    target.setAttribute(trash ? 'aria-expanded' : 'aria-pressed', String(open));
+    target.title = target.ariaLabel = toggleLabel(open, trash);
   }
 
   function enableGroupSearch(form) {
@@ -243,30 +493,75 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     'open.spotify.com':['#21a85f'],'bilibili.com':['#f57195']
   };
   const fallback=['#287462','#4468a3','#975f26','#286a92','#805795'];
-  function tileArt(host, title) {
+  function tileArt(host, title, label = esc(title)) {
     const palette = Object.hasOwn(swatch, host) ? swatch[host] :
       [fallback[[...host].reduce((v,c) => v + c.codePointAt(0), 0) % fallback.length]];
     const paint = window.bookmarkPaint(...palette);
     const art = window.siteIcon(host) || `<span class="initial">${esc(Array.from(title)[0]?.toUpperCase())}</span>`;
     return { style: `--paint:${paint};--tone:${palette[0]}`,
-      content: `<span class="site" aria-hidden="true">${art}</span><span class="ellipsis">${esc(title)}</span>` };
+      content: `<span class="site" aria-hidden="true">${art}</span><span class="ellipsis">${label}</span>` };
   }
   function sampleBookmark(host, title) {
     const art = tileArt(host, title);
     return `<div class="tile" style="${art.style}"><div class="sample">${art.content}</div></div>`;
   }
-  // 两处共用书签菜单，只有分类中的入口可拖拽。
+  const layerKey = (entryId, bookId) => entryId || 'recommended:' + bookId;
+  // 两处共用书签菜单，只有分类中的入口可拖拽。切换按钮独立于链接，保留原生打开方式。
   function card(item, entryId) {
     const safe = web(item.url);
     if (!safe) return '';
-    const art = tileArt(new URL(safe).hostname.replace(/^www\./, ''), item.title);
+    const id = layerKey(entryId, item.id);
+    const open = item.note && (activeQuery ? searchLayers.get(id) ?? needsNote.has(id) : noteLayers.has(id));
+    const art = tileArt(new URL(safe).hostname.replace(/^www\./, ''), item.title, open ? noteSummary(item.note) : undefined);
     const drag = entryId ? ` draggable="true" data-book="${esc(entryId)}"` : '';
     const controls = `aria-haspopup="menu" aria-keyshortcuts="Shift+F10" aria-description="${esc(t('右键或按 Shift + F10 管理书签'))}"`;
     return `<div class="tile" style="${art.style}"${drag}>
       <a href="${esc(safe)}" data-book-id="${esc(item.id)}" ${controls} draggable="false" title="${esc(item.title)} · ${esc(safe)}" target="_blank" rel="noopener noreferrer">${art.content}</a>
+      ${noteToggle(item, open)}
     </div>`;
   }
   const tile = entry => card(books()[entry.bookId], entry.id);
+  // 拖放没有保存按钮。仅在移入已选分类将使本机备注参与同步时，松手前给出提示。
+  area.addEventListener('dragstart', event => {
+    const link = event.target.closest('[data-book]')?.querySelector('a[data-book-id]');
+    if (!link) return;
+    const book = books()[link.dataset.bookId];
+    if (!book.note) return;
+    const notice = document.createElement('div');
+    notice.className = 'message';
+    notice.style.pointerEvents = 'none';
+    notice.textContent = t('移入后，此书签及备注将同步到 Google 表格。');
+    let last;
+    const show = e => {
+      const id = e.target.closest('[data-group]')?.dataset.group;
+      if (last === id) return;
+      last = id;
+      if (id && willSyncNote(book, displayGroups().find(g => g.id === id))) document.querySelector('#messages').append(notice);
+      else notice.remove();
+    };
+    const stop = () => {
+      notice.remove();
+      document.removeEventListener('dragover', show);
+      document.removeEventListener('drop', stop);
+      document.removeEventListener('dragend', stop);
+    };
+    document.addEventListener('dragover', show);
+    document.addEventListener('drop', stop);
+    document.addEventListener('dragend', stop);
+    queueMicrotask(() => { if (event.defaultPrevented) stop(); });
+  });
+  area.addEventListener('click', event => {
+    const target = event.target.closest('.tile .note-toggle');
+    if (!target) return;
+    const link = target.previousElementSibling, item = books()[link.dataset.bookId];
+    const id = layerKey(target.parentElement.dataset.book, item.id);
+    const open = target.getAttribute('aria-pressed') !== 'true';
+    if (activeQuery) searchLayers.set(id, open);
+    else if (open) noteLayers.add(id);
+    else noteLayers.delete(id);
+    link.querySelector('.ellipsis').innerHTML = open ? noteSummary(item.note) : esc(item.title);
+    updateToggle(target, open);
+  });
 
   function addRemovalOption(form, groupName, remove) {
     const actions = form.querySelector('.dialog-actions');
@@ -278,17 +573,24 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
 
   function showTrash(modal, data, unfiledName, message = '') {
     const names = new Map(data.groups.map(g => [g.id, g.name]));
+    const current = new Map(Object.values(data.books).map(book => [book.url, book]));
     const date = new Intl.DateTimeFormat(window.PageLodgeI18n.locale, { dateStyle: 'medium' });
-    const rows = (data.trash || []).slice().reverse().map(({ id, book, positions, deletedAt }) => {
+    const rows = (data.trash || []).slice().reverse().map(({ id, book, positions, deletedAt }, index) => {
       const categories = positions.map(p => names.get(p.groupId)).filter(Boolean).join(t('、')) || unfiledName;
       const when = Number.isFinite(new Date(deletedAt).getTime()) ? t('删除于 {0}', date.format(deletedAt)) : '';
+      const existing = current.get(book.url);
+      const warn = existing && positions.some(p => willSyncNote({ ...existing, note: existing.note || book.note },
+        data.groups.find(g => g.id === p.groupId)));
       return `<li class="trash-item">
         <div><strong class="ellipsis" title="${esc(book.title)}">${esc(book.title)}</strong>
           <span class="ellipsis muted" title="${esc(book.url)}">${esc(book.url)}</span>
           <small class="ellipsis" title="${esc(categories)}">${esc(t('恢复到 {0}', categories))}</small>
-          <small class="muted">${esc(when)}</small></div>
+          <small class="muted">${esc(when)}</small>
+          ${warn ? `<small>${t('恢复后，此书签及备注将同步到 Google 表格。')}</small>` : ''}</div>
+        ${noteToggle(book, false, 'trash-note-' + index)}
         <button type="button" class="action" data-do="restore" data-id="${esc(id)}"
           aria-label="${esc(t('恢复「{0}」', book.title))}">${t('恢复')}</button>
+        ${book.note ? `<p class="trash-note" id="trash-note-${index}" hidden>${esc(book.note)}</p>` : ''}
       </li>`;
     }).join('');
     const form = modal(t('回收站'), `
@@ -300,6 +602,13 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
           ${icon('trash')}${t('立刻马上清理')}</button>
         ${button('settings', '', t('返回设置'), '', 'action')}
       </div>`);
+    form.querySelector('.trash-list')?.addEventListener('click', event => {
+      const target = event.target.closest('.note-toggle');
+      if (!target) return;
+      const note = target.parentElement.querySelector('.trash-note');
+      note.hidden = !note.hidden;
+      updateToggle(target, !note.hidden);
+    });
     form.querySelector('[data-do="close"]').focus({ preventScroll: true });
   }
 
@@ -426,5 +735,7 @@ window.createBookmarkView = function ({ key, area, menu, bookmarkMenuItems, book
     const filters = area.querySelector('.book-tools .filters');
     if (filters) filtersSize.observe(filters);
   }
-  return { matcher, enableGroupSearch, watchBookmarkUrl, lastFilter, selectFilter, showFilterStart, remapCounts, tile, sampleBookmark, rendered, showMenu, addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
+  return { matcher, matchBookmarks, setupBookmarkForm, watchCopy, syncHint, chooseRestoreNote,
+    lastFilter, selectFilter, showFilterStart, remapCounts, tile, sampleBookmark, rendered, showMenu,
+    addRemovalOption, showTrash, focusTrigger: () => trigger.focus() };
 };

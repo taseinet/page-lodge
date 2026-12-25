@@ -119,7 +119,7 @@ dialog.addEventListener('cancel', event => { if (saving) event.preventDefault();
 
 class InputError extends Error {}
 
-async function save(edit, message, { latest = false, reveal, keepOpen = false, preview } = {}) {
+async function save(edit, message, { latest = false, reveal, keepOpen = false, preview, noteChoices } = {}) {
   if (saving || !db) return false;
   saving = true;
   dialog.inert = true;
@@ -128,7 +128,7 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false, p
       db = await library.write(latest ? null : db.revision, edit);
     } else {
       const previous = db;
-      db = await library.preview.confirm(db.revision, edit, preview);
+      db = await library.preview.confirm(db.revision, edit, preview, noteChoices);
       if (!previous.simulation) remapSelection(previous, db);
     }
     // 保存本机偏好不能证明原表正常。恢复同步要以核对结果为准。
@@ -150,7 +150,7 @@ async function save(edit, message, { latest = false, reveal, keepOpen = false, p
   if (collecting) {
     channel.postMessage(db.revision);
     flushChanges();
-    dialog.close();
+    if (!keepOpen) dialog.close();
     return true;
   }
   if (!keepOpen && dialog.open) dialog.close();
@@ -174,7 +174,7 @@ const cards = window.createBookmarkView({
     ['deleteBook','trash',t('删除书签')]
   ],
   key: 'pagelodge.local', area, books: () => db.books, searching: () => !!term,
-  groupsFor, displayGroups, selectedGroup: () => filter, web, esc, button, icon, toast, loadIcons
+  groupsFor, displayGroups, selectedGroup: () => filter, web, esc, button, icon, toast, loadIcons, willSyncNote
 });
 const { tile, showMenu } = cards;
 filter = cards.lastFilter();
@@ -188,12 +188,10 @@ const bookActions = ()=>`<div class="sub-actions">
   ${button('book','plus',t('添加书签'),'','action primary')}</div>`;
 function bookList(){
   const groups=displayGroups();
-  const match=cards.matcher(term);
-  const showing=groups.filter(g=>!filter||g.id===filter).map(g=>({...g,items:entries(db,g).filter(entry=>{
-    if(!term)return true;
-    const b=bookOf(entry);
-    return match(b.title,b.url,g.name);
-  })})).filter(g=>g.items.length||!term);
+  const match=cards.matchBookmarks(term);
+  const showing=groups.filter(g=>!filter||g.id===filter).map(g=>({
+    ...g,items:entries(db,g).filter(entry=>match(entry,g.name))
+  })).filter(g=>g.items.length||!term);
   const groupBlocks=showing.map(g=>{
     const folded=!term&&collapsed.has(g.id);
     return `<section class="chunk" data-group="${g.id}">
@@ -270,6 +268,7 @@ function render() {
   renderLandscape();
   query.placeholder = t('搜索书签、网址和分类');
   query.setAttribute('aria-label', query.placeholder);
+  query.setAttribute('aria-description', t('可按名称、网址、分类或完整备注搜索'));
   area.innerHTML = (welcome && !db[binding] ? welcomePanel() : '') + bookList();
   cards.rendered();
   showDeletions();
@@ -304,27 +303,34 @@ function categories(label,selected,options=displayGroups()){
 }
 function clearSearch(){query.value='';term=''}
 
+function willSyncNote(book, target) {
+  return !!(book.note && db[binding]?.active && target && participates(db, target) &&
+    !groupsFor(book.id).some(g => participates(db, g)));
+}
+
 function addCopy(id){
   const item = bookOf(entryById(id));
   const targets = displayGroups().filter(g => !hasBook(g, item.id));
   if(!targets.length)return toast(t('所有分类都已有这个网址'));
-  modal(t('添加副本'),`<p>${esc(item.title)}</p><p class="notice">${t('各分类共用名称、网址和图标，排列顺序各自独立。仅列出还没有这个网址的分类。')}</p>`+
+  const form=modal(t('添加副本'),`<p>${esc(item.title)}</p><p class="notice">${t('各分类共用名称、网址、备注和图标，排列顺序各自独立。仅列出还没有这个网址的分类。')}</p>`+
     categories(t('目标分类'),null,targets),data=>{
       const dest = targets.find(g => g.id === data.get('group'));
       if (!dest) return invalid(t('请选择尚无这个网址的其他分类。'));
       save(next => append(next, group(next, dest.id), item.title, item.url),
         t('已添加副本到「{0}」', dest.name), { reveal: dest.id });
     },t('添加副本'));
+  cards.watchCopy(form, item);
 }
 const categoryNames=groups=>groups.map(g=>i18n.locale==='en'?'“'+g.name+'”':'「'+g.name+'」').join(t('、'));
 function editBook(id,category,pageUrl=''){
   const source = id && owner(db, id), entry = id && entryById(id);
   const item=entry&&bookOf(entry);
   const linked=item?groupsFor(item.id):[];
+  const mixed = db[binding]?.active && linked.some(g => participates(db, g)) && linked.some(g => !participates(db, g));
   const destination = db.groups.length ? categories(t('所属分类'), source?.id || category || filter)
     : field(t('分类名称'), 'firstGroup', '', t('例如 资料查阅'));
   const form=modal(collecting?t('收藏到页栈'):item?t('编辑书签'):t('添加书签'),
-    (linked.length>1?`<p class="notice">${t('{0}共用名称和网址。',esc(categoryNames(linked)))}${t('更换分类只移动当前入口。')}</p>`:'')+
+    (linked.length>1?`<p class="notice">${t('{0}共用名称、网址和备注。',esc(categoryNames(linked)))}${mixed?t('此书签也在已勾选的分类中。从任一入口修改名称、网址或备注都会同步。'):''}${t('更换分类只移动当前入口。')}</p>`:'')+
     field(t('网址'),'url',item?.url ?? pageUrl,t('例如 example.com'),!collecting)+
     field(t('名称'),'title',item?.title,t('留空时使用网站域名'),collecting)+
     destination, data => {
@@ -342,25 +348,47 @@ function editBook(id,category,pageUrl=''){
         return invalid(t('该网址已存在于{0}。',names)+hint);
       }
       const title = data.get('title').trim() || domain(url);
+      const note = data.get('note');
       const message = item ? t('书签已更新') : existing ? t('已添加副本，沿用原书签名称') : t('书签已添加');
       save(next => {
         let dest = group(next, destId);
         if (first) dest = next.groups.find(g => g.name === first) || addGroup(next, first);
         if (!dest) throw new StaleRevision();
         const previous = item || byUrl(next).get(url);
+        // 保存原书签后的后台回执也会推进版本。只在查重内容、目标和共享范围未变时追加入口。
+        if (!item && next.revision !== db.revision) {
+          if (previous?.id !== existing?.id || previous?.title !== existing?.title || previous?.note !== existing?.note ||
+              (!first && dest.name !== group(db, destId)?.name) ||
+              next[binding]?.active !== db[binding]?.active ||
+              next[binding]?.fileId !== db[binding]?.fileId ||
+              JSON.stringify(next.includedGroups) !== JSON.stringify(db.includedGroups)) throw new StaleRevision();
+          if (previous) {
+            const locations = data => data.groups.filter(g => hasBook(g, previous.id)).map(g => g.id);
+            if (JSON.stringify(locations(next)) !== JSON.stringify(locations(db))) throw new StaleRevision();
+          }
+        }
         if (previous && source?.id !== dest.id && hasBook(dest, previous.id)) {
           throw new InputError(t('这个分类已包含该书签，请选择其他分类。'));
         }
         if (item) {
-          Object.assign(next.books[item.id], { title, url });
+          const book = next.books[item.id];
+          Object.assign(book, { title, url });
+          if (note !== (book.note ?? '')) book.note = note;
           if (source.id !== dest.id) moveEntry(next, id, dest.id);
         } else {
-          append(next, dest, title, url);
+          const book = append(next, dest, title, url);
+          if (!previous && note) book.note = note;
         }
       }, message, { latest: !item, reveal: destId });
     });
-  cards.enableGroupSearch(form);
-  cards.watchBookmarkUrl(form,item,byUrl(db),categoryNames,domain);
+  cards.setupBookmarkForm(form, item, byUrl(db), categoryNames, domain, async (book, title, note) => {
+    const ok = await save(next => {
+      const original = next.books[book.id];
+      original.title = title;
+      if (note !== (original.note ?? '')) original.note = note;
+    }, t('书签已更新'), { keepOpen: true });
+    return ok && db.books[book.id];
+  });
   if (collecting && form.elements.title.readOnly) form.elements.group.focus();
 }
 function editCategory(id){
@@ -391,8 +419,12 @@ function removeCategory(id){
     },t('确认删除分类'));
   if(!count)return;
   const select=form.elements.group;
+  const sync = cards.syncHint(form, true);
   function preview(){
-    const added=moveCandidates(g, group(db, select.value)).length;
+    const target = group(db, select.value);
+    const moving = moveCandidates(g, target);
+    sync.hidden = !moving.some(entry => willSyncNote(bookOf(entry), target));
+    const added=moving.length;
     const merged=count-added;
     form.querySelector('.notice').textContent=[
       merged&&t('{0} 条重复书签将自动合并，保留目标分类中的原位置。',merged),
@@ -404,8 +436,8 @@ function removeCategory(id){
 }
 
 function importBooks() {
-  window.openBookmarkImport({ modal, db, esc, icon, commit(items) {
-    save(next => importItems(next, items), t('已导入 {0} 条书签', items.length), { reveal: '' });
+  window.openBookmarkImport({ modal, db, esc, icon, willSyncNote, commit(items, notes, message) {
+    save(next => importItems(next, items, notes), message, { reveal: '' });
   } });
 }
 
@@ -553,7 +585,7 @@ function syncFields() {
       <span>${t('本机独立排序')}<small>${t('分类和书签的顺序只保存在这台设备')}</small></span></label>
   </fieldset>
   ${db.groups.length ? syncGroupList() +
-    `<p class="muted">${t('取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称和网址仍会同步。')}</p>` : ''}`;
+    `<p class="muted">${t('取消勾选会保留已有数据，停止同步该分类、入口和排序。若书签也在已勾选的分类中，名称、网址和备注仍会同步。')}</p>` : ''}`;
 }
 
 function applyOptions(next, data) {
@@ -576,6 +608,29 @@ window.addEventListener('focus', checkReview);
 document.addEventListener('visibilitychange', checkReview);
 query.addEventListener('blur', checkReview);
 
+function conflictRows(conflicts) {
+  const fields = { title: t('书签名称'), url: t('网址'), note: t('书签备注'), group: t('分类名称'),
+    entry: t('所属分类'), delete: t('删除与修改') };
+  return conflicts.map(({ kind, label, url, local, remote, returning }, index) => {
+    function option(side, name, value) {
+      const remove = kind === 'delete' && value === null;
+      const action = kind !== 'delete' ? '' : remove ? t('确认删除') : t('保留修改');
+      return `<label>
+        <input type="radio" name="choice-${index}" value="${side}" required ${remove ? 'data-delete' : ''}>
+        <span><strong>${name}</strong>${action ? `<span class="${remove ? 'danger' : ''}">${action}</span>` : ''}
+          <bdi>${kind === 'note' && !value ? `<em class="muted">${t('无备注')}</em>` : esc(value)}</bdi></span>
+      </label>`;
+    }
+    return `<fieldset class="conflict-item" data-kind="${esc(kind)}">
+      <legend><strong>${index + 1}. ${fields[kind]}</strong> <bdi>${esc(label)}</bdi>
+        ${url ? `<small dir="ltr">${esc(url)}</small>` : ''}
+        ${returning ? `<small class="danger">${t('另一台电脑把这条书签加入了同步分类。选「本机」会上传暂停期间的修改。')}</small>` : ''}
+      </legend>
+      <div class="conflict-options">${option('local', t('本机'), local)}${option('remote', t('云端'), remote)}</div>
+    </fieldset>`;
+  }).join('');
+}
+
 function reviewConflicts(automatic = false) {
   const review = pendingReview();
   if (!review) {
@@ -591,26 +646,6 @@ function reviewConflicts(automatic = false) {
     if (review.id) localStorage.setItem(seen, review.id);
   } catch { if (automatic) return; }
   const { conflicts, revision, head } = review;
-  const fields = { title: t('书签名称'), url: t('网址'), group: t('分类名称'),
-    entry: t('所属分类'), delete: t('删除与修改') };
-  const rows = conflicts.map(({ kind, label, url, local, remote, returning }, index) => {
-    function option(side, name, value) {
-      const remove = kind === 'delete' && value === null;
-      const action = kind !== 'delete' ? '' : remove ? t('确认删除') : t('保留修改');
-      return `<label>
-        <input type="radio" name="choice-${index}" value="${side}" required ${remove ? 'data-delete' : ''}>
-        <span><strong>${name}</strong>${action ? `<span class="${remove ? 'danger' : ''}">${action}</span>` : ''}
-          <bdi>${esc(value)}</bdi></span>
-      </label>`;
-    }
-    return `<fieldset class="conflict-item" data-kind="${esc(kind)}">
-      <legend><strong>${index + 1}. ${fields[kind]}</strong> <bdi>${esc(label)}</bdi>
-        ${url ? `<small dir="ltr">${esc(url)}</small>` : ''}
-        ${returning ? `<small class="danger">${t('另一台电脑把这条书签加入了同步分类。选「本机」会上传暂停期间的修改。')}</small>` : ''}
-      </legend>
-      <div class="conflict-options">${option('local', t('本机'), local)}${option('remote', t('云端'), remote)}</div>
-    </fieldset>`;
-  }).join('');
   const form = modal(t('处理同步冲突'), `
     ${reviewExpired ? `<p class="danger">${t('书签已变动，请重新核对冲突。')}</p>` : ''}
     <p>${t('同步已暂停。请选择每项要保留的内容，也可以先批量选择，再逐项调整。')}</p>
@@ -619,7 +654,7 @@ function reviewConflicts(automatic = false) {
       ${button('chooseRemote', '', t('全部选云端'), '', 'action')}
       <strong id="conflict-progress" role="status"></strong>
     </div>
-    <div class="conflict-list">${rows}</div>
+    <div class="conflict-list">${conflictRows(conflicts)}</div>
     <label class="conflict-removal danger" hidden>
       <input type="checkbox" id="confirm-deletions"><span></span>
     </label>`, submitChoices, t('应用选择'), t('稍后处理'));
@@ -698,11 +733,17 @@ function syncOptions() {
         ${button('disconnect', '', t('停止同步'), '', 'action')}</div>` :
         `<p class="muted">${t(copy.notice)}</p>
           ${button('connectGoogle', 'cloud', t('连接 Google'), '', 'action primary')}`}
-    </div>${syncFields()}`, data => {
+    </div>${syncFields()}
+    <p class="notice" id="sync-note-scope" role="status" hidden>${t(copy.noteScope)}</p>`, data => {
       save(next => applyOptions(next, data), t('同步设置已保存在本机'));
     }, t('保存设置'));
   if (db.groups.length) {
-    form.onchange = () => selectedGroups(form);
+    const shared = new Set(db.groups.filter(g => participates(db, g)).flatMap(g => g.items.map(e => e.bookId)));
+    form.onchange = () => {
+      const selected = selectedGroups(form);
+      form.querySelector('#sync-note-scope').hidden = !active || !db.groups.some(g => selected.has(g.id) &&
+        g.items.some(({ bookId }) => db.books[bookId].note && !shared.has(bookId)));
+    };
     selectedGroups(form);
   }
 }
@@ -724,16 +765,19 @@ async function connectGoogle(source) {
     return;
   }
   if (!dialog.open || !waiting.isConnected) return;
+  let conflicts = [];
   const form = modal(title, `
     <div class="sync-connection"><strong>${esc(t(copy.account, table?.account ?? service.testAccount))}</strong>
       <p class="muted">${t(table?.exists === false ? '确认后，页栈会在你的 Google 云端硬盘「PageLodge/Bookmarks」文件夹中创建同步表，保存所选书签。' : copy.notice)}</p>
       ${offline ? '' : `<p class="muted">${t('重启浏览器或授权到期后，需要重新授权才能继续同步。')}</p>`}
     </div>${syncFields()}
-    <p class="notice" role="status" id="sync-summary"></p>`, data => {
+    <p class="notice" role="status" id="sync-summary"></p>
+    <div id="sync-notes"></div>`, data => {
       if (submit.disabled) return;
       if (!navigator.onLine) return invalid(t('当前离线，恢复联网后请重试。'));
       if (!offline) summary.textContent = t('正在保存同步设置…');
-      save(next => applyOptions(next, data), t(copy.active), { preview: table }).then(done => {
+      const noteChoices = Object.fromEntries(conflicts.map(({ key }, i) => [key, data.get('choice-' + i)]));
+      save(next => applyOptions(next, data), t(copy.active), { preview: table, noteChoices }).then(done => {
         if (!done && !offline && form.isConnected) update();
       });
     }, t('创建并同步'), t('取消连接'));
@@ -744,8 +788,11 @@ async function connectGoogle(source) {
   }
   const submit = form.querySelector('[type=submit]');
   const summary = form.querySelector('#sync-summary');
+  const notes = form.querySelector('#sync-notes');
   function update() {
     submit.disabled = true;
+    conflicts = [];
+    notes.replaceChildren();
     if (db.groups.length && !selectedGroups(form).size) {
       summary.textContent = t('请至少选择一个要同步的分类。未选择时不会上传。');
       return;
@@ -753,7 +800,8 @@ async function connectGoogle(source) {
     try {
       const draft = { ...db };
       applyOptions(draft, new FormData(form));
-      const { counts } = planSync(draft, table);
+      const { counts, noteConflicts = [], addedNotes } = planSync(draft, table);
+      conflicts = noteConflicts;
       const merging = counts.local && counts.cloud;
       const action = db[binding] ? '恢复同步' : (!table || table.exists === false) ? '创建并同步' :
         merging ? '确认合并' : counts.cloud ? '使用已有书签' : '开始同步';
@@ -763,7 +811,13 @@ async function connectGoogle(source) {
           counts.local, counts.cloud, counts.duplicate, counts.total) :
         counts.total || draft.includedGroups ? t(copy.total, counts.total) :
           t('当前没有书签。确认后，新添加的书签会自动参与同步。');
-      submit.disabled = false;
+      if (addedNotes) {
+        notes.innerHTML = `<p class="notice">${t('同步表中已有相同网址。合并后，这些书签在未勾选分类中的备注也会参与同步。')}</p>`;
+      }
+      if (conflicts.length) {
+        notes.insertAdjacentHTML('beforeend', `<p>${t('同一网址有不同备注，请选择要保留的内容。')}</p>${conflictRows(conflicts)}`);
+      }
+      submit.disabled = conflicts.length > 0;
     } catch (error) {
       if (!offline && db.google && error.code === 'conflict' && error.conflicts?.length) {
         submit.textContent = t('恢复同步');
@@ -772,7 +826,10 @@ async function connectGoogle(source) {
       } else summary.textContent = syncError(error);
     }
   }
-  form.onchange = update;
+  form.onchange = event => {
+    if (notes.contains(event.target)) submit.disabled = notes.querySelectorAll('input:checked').length !== conflicts.length;
+    else update();
+  };
   update();
   form.querySelector('[data-do=close]').focus({ preventScroll: true });
 }
@@ -818,21 +875,18 @@ function showDeletions() {
   if (earliest !== Infinity) expiryTimer = setTimeout(showDeletions, earliest - now);
 }
 
-function undo(id) {
-  save(next => {
-    const problem = restoreBook(next, id, { unfiledName: t('待整理') });
-    if (problem) throw new InputError(t(problem));
-  }, t('已撤销删除'), { latest: true });
-}
-
-async function restoreTrashItem(id) {
-  const item = db.trash?.find(record => record.id === id);
+async function restoreTrashItem(id, fromTrash = true, noteSource) {
+  const item = (fromTrash ? db.trash : db.deletions)?.find(record => record.id === id);
   if (!item) return;
+  const current = !item.removedFrom && byUrl(db).get(item.book.url);
+  if (!noteSource && current?.note && item.book.note && current.note !== item.book.note) {
+    return cards.chooseRestoreNote(modal, current, item.book, source => restoreTrashItem(id, true, source));
+  }
   const ok = await save(next => {
-    const problem = restoreBook(next, id, { fromTrash: true, unfiledName: t('待整理') });
+    const problem = restoreBook(next, id, { fromTrash, noteSource, unfiledName: t('待整理') });
     if (problem) throw new InputError(t(problem));
-  }, '', { latest: true, keepOpen: true });
-  if (ok) {
+  }, fromTrash ? '' : t('已撤销删除'), { latest: !noteSource, keepOpen: fromTrash });
+  if (ok && fromTrash) {
     const book = byUrl(db).get(item.book.url);
     cards.showTrash(modal, db, t('待整理'), t('已恢复「{0}」', book.title));
   }
@@ -886,7 +940,7 @@ document.addEventListener('click',e=>{
         if (done && !offline) service.send('sync').catch(() => {});
       });
       break;
-    case 'undo':undo(id);break;
+    case 'undo':restoreTrashItem(id, false);break;
     case 'filter':filter=cards.selectFilter(id);render();cards.showFilterStart();break;
     case 'fold':
       if(term){toast(t('清空搜索后即可折叠分类'));break}
@@ -907,8 +961,7 @@ document.addEventListener('click',e=>{
     case 'deleteCategory':removeCategory(id);break;
     case 'import':importBooks();break;
     case 'export':
-      if (window.exportBookmarks({ groups: displayGroups(), entries: g => entries(db, g), bookOf, esc, invalid })) dialog.close();
-      else dialog.querySelector('.error').scrollIntoView({ block: 'nearest' });
+      window.exportBookmarks({ groups: displayGroups(), entries: g => entries(db, g), bookOf, esc, invalid, modal, dialog });
       break;
     case 'book':editBook(id);break;
     case 'quickAdd':editBook(null,id);break;

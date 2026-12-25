@@ -8,7 +8,10 @@ function syncContent(local) {
   const reviewing = local.google?.review?.conflicts.some(item => item.returning);
   return JSON.stringify(local.groups.filter(g => reviewing || participates(local, g)).map(g =>
     [g.id, g.name, reviewing && participates(local, g),
-      g.items.map(e => [e.id, e.bookId, local.books[e.bookId].title, local.books[e.bookId].url])]));
+      g.items.map(e => {
+        const { title, url, note } = local.books[e.bookId];
+        return [e.id, e.bookId, title, url, note];
+      })]));
 }
 
 export class StaleRevision extends Error {}
@@ -73,7 +76,7 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
 
   // 事务内重新取值。仅能在最新副本上独立执行的操作可省略旧版本检查。
   // 回调必须同步，不能在读写之间等待网络、用户输入或定时器。
-  async function write(revision, edit, operation, preview) {
+  async function write(revision, edit, operation, preview, noteChoices) {
     if (local && operation) throw new Error('未连接时不能生成待上传操作');
     if (preview !== undefined && (!local || revision === null)) throw new Error('请核对本机版本');
     const tx = db.transaction(operation ? ['libraries', 'pending'] : 'libraries', 'readwrite',
@@ -90,7 +93,7 @@ export async function openLibrary({ accountId, fileId, unavailable } = {}) {
       const excluded = data[binding] && new Set(data.groups.filter(g => !participates(data, g)).map(g => g.id));
       if (edit(data) instanceof Promise) throw new Error('本机修改必须同步完成');
       if (preview !== undefined) {
-        data = await applySync(libraries, data, preview);
+        data = await applySync(libraries, data, preview, noteChoices);
       } else if (data[binding]) {
         // 按实际删除时的范围判断，覆盖离线期间多次取消和重新勾选的情况。
         for (const g of data.groups) excluded.delete(g.id);

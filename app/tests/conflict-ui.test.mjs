@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { build } from './build.mjs';
 import { openExtension } from './chrome.cjs';
+import { addGroup, append, emptyLibrary } from '../local/bookmarks.js';
 
 const site = 'https://example.invalid/';
 
-async function connected(t, path, language = 'zh-CN') {
+async function openMock(t, path) {
   await build(path, '000000000000-offline-test.apps.googleusercontent.com');
   for (const name of ['google-fake.mjs', 'google-config.mjs']) {
     await copyFile(new URL(name, import.meta.url), join(path, name));
@@ -22,7 +23,9 @@ async function connected(t, path, language = 'zh-CN') {
     import { fakeGoogle } from './google-fake.mjs';
     import { authorize } from './google-api.mjs';
     const provider = fakeGoogle();
-    globalThis.peer = () => authorize({ identity: provider.identity, request: provider.request, current: () => true });
+    globalThis.peer = (interactive = false) => authorize({
+      identity: provider.identity, request: provider.request, current: () => true, interactive
+    });
   ` + code);
   const { page, context } = await openExtension(t, path);
   context.setDefaultTimeout(7000);
@@ -33,6 +36,11 @@ async function connected(t, path, language = 'zh-CN') {
   const submit = dialog.locator('button[type=submit]');
   const review = dialog.locator('form.conflict-review');
   await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: true }));
+  return { page, worker, state, synced, dialog, submit, review };
+}
+
+async function connected(t, path, language = 'zh-CN') {
+  const { page, worker, state, synced, dialog, submit, review } = await openMock(t, path);
   await page.locator('.book-tools [data-do=book]').click();
   await dialog.locator('input[name=url]').fill(site + 'original');
   await dialog.locator('input[name=title]').fill('示例书签');
@@ -70,7 +78,7 @@ async function connected(t, path, language = 'zh-CN') {
   async function editBoth(local, other) {
     await page.locator('.tile a').click({ button: 'right' });
     await page.locator('#menu [data-do=book]').click();
-    for (const [name, value] of Object.entries(local)) await dialog.locator(`input[name=${name}]`).fill(value);
+    for (const [name, value] of Object.entries(local)) await dialog.locator(`[name=${name}]`).fill(value);
     const written = await remote(other);
     await submit.click();
     return written;
@@ -100,6 +108,89 @@ async function readLocal(page) {
     finally { library.close(); }
   });
 }
+
+test('E12 首次合并通过扩展后台确认所选备注，保留云端名称，不传未勾选的分类', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-first-notes-'));
+  const { page, worker, dialog, submit, synced } = await openMock(t, tmp.path);
+  const cloud = emptyLibrary(), note = '本机\n' + '🌱'.repeat(97);
+  append(cloud, addGroup(cloud, '资料'), '云端名称', site);
+  const [book] = Object.values(cloud.books);
+  book.note = '云端备注';
+  await worker.evaluate(async data => {
+    const api = await globalThis.peer(true);
+    const file = await api.create(crypto.randomUUID());
+    await api.initialize(file);
+    await api.append(file, '', 'first', (await api.read(file)).shared, data);
+  }, cloud);
+  await page.locator('.book-tools [data-do=book]').click();
+  await dialog.locator('[name=url]').fill(site);
+  await dialog.locator('[name=title]').fill('本机名称');
+  await dialog.locator('[name=note]').fill(note);
+  await dialog.locator('[name=firstGroup]').fill('仅本机');
+  await submit.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('.book-tools [data-do=category]').click();
+  await dialog.locator('[name=title]').fill('工作');
+  await submit.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('#sync-welcome [data-do=connectGoogle]').click();
+  await dialog.locator('.sync-group').filter({ hasText: '仅本机' }).locator('input').uncheck();
+  await page.setViewportSize({ width: 320, height: 640 });
+  assert.match(await dialog.locator('#sync-notes .notice').innerText(), /未勾选分类/);
+  assert.ok(await submit.isDisabled());
+  await dialog.locator('#sync-notes [value=local]').check();
+  assert.ok(await submit.isEnabled());
+  await submit.click();
+  await synced.waitFor();
+  const local = await readLocal(page);
+  const shared = await worker.evaluate(async () => {
+    const api = await globalThis.peer();
+    return (await api.read((await api.list())[0])).shared;
+  });
+  assert.deepEqual(shared.groups.map(g => g.name), ['资料', '工作']);
+  assert.deepEqual(local.books, shared.books);
+  assert.deepEqual(shared.books[book.id], { ...book, note });
+  assert.equal(local.groups.find(g => g.name === '仅本机').items[0].bookId, book.id);
+});
+
+test('E12 日语窄屏选择备注并主动删空，冲突中保留换行、显示空值，已选范围变化有提示', async t => {
+  await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-note-conflict-'));
+  const { page, state, submit, review, remote, editBoth } = await connected(t, tmp.path, 'ja');
+  const synced = state.filter({ hasText: '同期済み' });
+  const local = '請求書\n' + '上'.repeat(96);
+  const cloud = '<b>純粋なテキスト</b>\n保存';
+  await page.setViewportSize({ width: 320, height: 640 });
+  await editBoth({ note: local }, { note: cloud });
+  await review.waitFor();
+  const row = review.locator('[data-kind=note]');
+  assert.match(await row.locator('legend').textContent(), /ブックマークのメモ/);
+  assert.deepEqual(await row.locator('label bdi').allTextContents(), [local, cloud]);
+  assert.equal(await row.locator('label b').count(), 0);
+  assert.ok(await submit.isDisabled());
+  await row.locator('[value=local]').check();
+  await submit.click();
+  await synced.waitFor();
+  assert.equal(Object.values((await remote()).shared.books)[0].note, local);
+  await editBoth({ note: '' }, { note: '再編集' });
+  await review.waitFor();
+  assert.match(await row.locator('label').first().innerText(), /メモなし/);
+  await row.locator('[value=remote]').check();
+  await submit.click();
+  await synced.waitFor();
+  assert.equal(Object.values((await readLocal(page)).books)[0].note, '再編集');
+  await state.click();
+  const included = page.locator('dialog [name=included]');
+  await included.uncheck();
+  await submit.click();
+  await synced.waitFor();
+  await state.click();
+  const hint = page.locator('#sync-note-scope');
+  assert.ok(await hint.isHidden());
+  await included.check();
+  assert.match(await hint.innerText(), /Google スプレッドシート/);
+  await included.uncheck();
+  assert.ok(await hint.isHidden());
+});
 
 test('不同字段自动合并，同字段冲突自动弹出，可取消、重开并在批量选择后逐项改选', async t => {
   await using tmp = await mkdtempDisposable(join(tmpdir(), 'pagelodge-conflict-'));
@@ -199,17 +290,21 @@ test('暂停分类期间双方编辑，后台读表并重启页栈，重新勾�
   await page.locator('.book-tools [data-do=category]').click();
   await page.locator('dialog [name=title]').fill('工作');
   await submit.click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
   await synced.waitFor();
   async function include(checked) {
     await state.click();
     await page.locator('dialog .sync-group').filter({ hasText: '示例分类' }).locator('input').setChecked(checked);
     await submit.click();
+    await page.locator('dialog .sync-groups').waitFor({ state: 'hidden' });
   }
   for (const conflict of [false, true]) {
     await include(false);
     await synced.waitFor();
     await editBoth({ title: conflict ? '本机名称' : '双方共用新名' },
       conflict ? { title: '另一个名称' } : { url: site + 'changed' });
+    // 等本机保存事务完成后再发起人工核对，避免与仍在提交的窗口争抢同一版本。
+    await page.locator('dialog').waitFor({ state: 'hidden' });
     assert.ok((await page.evaluate(() => chrome.runtime.sendMessage({ type: 'manual' }))).ok);
     assert.ok((await readLocal(page)).syncBases);
     await page.reload();

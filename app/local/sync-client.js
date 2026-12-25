@@ -24,11 +24,11 @@ export function connect(db, read) {
     async table() {
       return send('preview');
     },
-    async confirm(revision, edit, table) {
+    async confirm(revision, edit, table, noteChoices) {
       const draft = await read();
       if (draft.revision !== revision) throw Object.assign(new Error('本机已变动'), { code: 'changed' });
       edit(draft);
-      await send('confirm', { revision, ticket: table.ticket,
+      await send('confirm', { revision, ticket: table.ticket, noteChoices,
         independentOrder: draft.independentOrder, includedGroups: draft.includedGroups });
       return read();
     },
@@ -39,6 +39,7 @@ export function connect(db, read) {
 }
 
 export const copy = {
+  "noteScope": "保存后，新勾选分类中的本机书签及备注将同步到 Google 表格。",
   "notice": "确认同步范围后，页栈才会把所选书签保存到你的 Google 表格。",
   "paused": "同步已暂停",
   "pending": "待同步",

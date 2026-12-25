@@ -125,6 +125,14 @@ button.title:hover h2{color:var(--main)}
 .site .initial{width:19px;height:19px;display:grid;place-items:center;background:var(--tone);color:white;font-weight:700;font-size:12px;border-radius:5px}
 .ellipsis{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .tile .ellipsis{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:17px}
+.tile a:has(+.note-toggle){padding-right:30px}
+.tile mark{background:var(--main);color:var(--paper);border-radius:3px}
+.note-toggle{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:6px;color:var(--main)}
+.tile .note-toggle{position:absolute;top:1px;right:2px}
+.note-toggle .ico{width:16px;height:16px}
+.note-toggle:hover{background:var(--hover)}
+.note-toggle:focus-visible{outline:2px solid var(--main);outline-offset:-2px}
+.note-toggle:is([aria-pressed="true"],[aria-expanded="true"]) .ico{fill:currentColor;stroke:var(--paper)}
 .tile.before:after,.tile.after:after{content:"";position:absolute;inset:1px auto 1px -8px;width:3px;background:var(--main);border-radius:4px}
 .tile.after:after{left:auto;right:-8px}
 .minor{display:flex;align-items:center;gap:1px}
@@ -152,7 +160,8 @@ dialog .head{margin-bottom:17px}
 .dialog-actions .action{min-height:37px;height:auto;min-width:72px;padding-block:7px;white-space:normal}
 .removal-options .action{flex:1 1 auto;max-width:100%;overflow-wrap:anywhere}
 .trash-list{list-style:none;padding:0 4px;margin:12px -4px 0;max-height:48dvh;overflow:auto}
-.trash-item{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.trash-item{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.trash-note{flex:0 0 100%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--wash);border-radius:var(--radius-control);padding:8px 12px}
 .trash-item>div{min-width:0;flex:1;display:grid;gap:3px}
 .trash-item strong{font-size:14px;font-weight:600}
 .trash-item small{font-size:12px;color:var(--main)}
@@ -163,9 +172,22 @@ dialog .head{margin-bottom:17px}
 #dialog .empty-trash:enabled:hover{background:#99362f;border-color:#99362f}
 dialog label.field,dialog .field>label{display:block;font-size:13px;font-weight:600}
 .field+.field,.duplicate[hidden]+.field{margin-top:15px}
-dialog .field input[readonly]{background:var(--wash);color:var(--muted)}
-.field input,.field select{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}
-.field :is(input,select):focus{border-color:var(--sub);box-shadow:0 0 0 3px var(--tint)}
+dialog .field :is(input,textarea)[readonly]{background:var(--wash);color:var(--muted)}
+dialog .note-field textarea{field-sizing:content;min-height:1lh;max-height:3lh;box-sizing:content-box;width:calc(100% - 24px);resize:none;overflow-y:auto;line-height:1.5}
+.note-count{float:right;font-weight:400;color:var(--muted)}
+.note-error{display:block;margin-top:6px;color:#a45544;font-weight:400}
+[data-theme="dark"] .note-error{color:#f0ad99}
+.note-actions{margin-top:8px;display:flex;justify-content:flex-end;color:var(--main);font-size:13px}
+.note-actions button{font-weight:600;text-align:start;min-height:28px}
+.note-actions button:hover{text-decoration:underline;text-underline-offset:3px}
+.note-actions+.field{margin-top:15px}
+.restore-note{display:flex;align-items:baseline;gap:8px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-control);cursor:pointer}
+.restore-note:has(:checked){background:var(--tint);border-color:var(--sub)}
+.restore-note input{flex:none;accent-color:var(--main)}
+.restore-note span{white-space:pre-wrap;overflow-wrap:anywhere}
+.restore-note strong{display:block;margin-bottom:4px}
+.field input,.field textarea,.field select{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}
+.field :is(input,textarea,select):focus{border-color:var(--sub);box-shadow:0 0 0 3px var(--tint)}
 dialog .muted{line-height:1.8}
 dialog p{overflow-wrap:anywhere}
 dialog .notice{background:#f3f8f6;padding:12px;border-radius:var(--radius-control);color:#506f66;font-size:13px;margin:14px 0}
@@ -179,17 +201,38 @@ dialog .notice.related{margin:9px 0;padding:8px 12px}
 .related a:focus-visible{outline-offset:-2px}
 .related ul{list-style:none;max-height:clamp(78px,26dvh,180px);overflow:auto;margin:2px 0 0;padding:0}
 .related li span{max-width:45%;color:var(--muted);font-size:12px}
+.related li:has(.note-toggle){gap:6px}
+.related a:has(+.note-toggle){flex:1}
 /* 小窗保留原尺寸，展示三条相关书签时仍能看到保存按钮。 */
 .collecting form:has(.related:not([hidden])) .head{margin-bottom:7px}
 .collecting form:has(.related:not([hidden])) .field{margin-top:8px}
 .collecting form:has(.related:not([hidden])) .field :is(input,select){margin-top:4px;padding-block:7px}
 .collecting form:has(.related:not([hidden])) .dialog-actions{margin-top:12px}
+/* 小窗同时显示相关书签与分类查找时，让标签与输入框并排，给三行备注留出高度。 */
+@media(min-width:420px){
+  .collecting form:has(.related:not([hidden])) .field{
+    display:grid;grid-template-columns:100px minmax(0,1fr);gap:4px 8px;align-items:baseline
+  }
+  .collecting form:has(.related:not([hidden])) .field :is(input,textarea,select){
+    grid-column:2;margin-top:0;padding-block:7px
+  }
+  .collecting form:has(.related:not([hidden])) .note-count{float:none;display:block}
+  .collecting form:has(.related:not([hidden])) .note-error{grid-column:1/-1}
+}
 .drop-file{display:flex;flex-direction:column;align-items:center;gap:9px;background:#f5faf8;border-radius:var(--radius-search);border:1px dashed #96bdb5;padding:24px 8px;color:var(--main);cursor:pointer;width:100%;margin:15px 0}
 .drop-file.over,.drop-file:hover{background:var(--tint)}
 .drop-file .ico{width:28px;height:28px}
 .file-list{max-height:162px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-control);padding:6px 12px;margin:10px 0}
 .file-list>div,.setting{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;min-width:0;width:100%}
 .file-list>div+div,.setting+.setting{border-top:1px solid var(--line)}
+.import-notes{font-size:13px;overflow-wrap:anywhere}
+.import-notes summary{color:var(--main);cursor:pointer;padding-block:6px}
+.import-notes details>div{max-height:35dvh;overflow:auto}
+.import-notes fieldset{margin:0;padding:8px 0;min-width:0;border:0}
+.import-notes legend{max-width:100%;padding:0;font-weight:600}
+.import-notes label{display:flex;gap:6px;align-items:center;color:var(--main)}
+.import-notes input{accent-color:var(--main);margin:4px;flex:none}
+.import-notes p[id]{white-space:pre-wrap;user-select:text;background:var(--wash);border-radius:var(--radius-control);padding:8px;margin:4px 0 8px}
 
 /* 本机外观和同步偏好 */
 .setting{padding:13px 0;text-align:left}
@@ -352,9 +395,9 @@ dialog select{max-width:100%;text-overflow:ellipsis}
 }
 [data-theme="dark"] :is(.brand span,.link-button,.minor .icon,.setting .ico){color:var(--muted)}
 [data-theme="dark"] :is(.action:hover,.link-button:hover){color:var(--main)}
-[data-theme="dark"] :is(.action,.file-list>div+div,.setting+.setting,.field input,.field select){border-color:var(--line)}
-[data-theme="dark"] :is(.action:not(.primary),.tile a,.field input,.field select){color:var(--ink)}
-[data-theme="dark"] :is(.field input,.field select,kbd){background:var(--wash)}
+[data-theme="dark"] :is(.action,.file-list>div+div,.setting+.setting,.field input,.field textarea,.field select){border-color:var(--line)}
+[data-theme="dark"] :is(.action:not(.primary),.tile a,.field input,.field textarea,.field select){color:var(--ink)}
+[data-theme="dark"] :is(.field input,.field textarea,.field select,kbd){background:var(--wash)}
 [data-theme="dark"] .action.primary{color:var(--wash);background:var(--main);border-color:var(--main)}
 [data-theme="dark"] .action.primary:hover{background:#b5eada}
 [data-theme="dark"] :is(.action:not(.primary):hover,button.empty:hover){background:var(--hover)}
@@ -382,3 +425,7 @@ dialog select{max-width:100%;text-overflow:ellipsis}
 [data-theme="dark"] .drop-file{background:var(--wash)}
 [data-theme="dark"] .message{box-shadow:0 4px 20px #0918166b;border:1px solid var(--sub)}
 [data-theme="dark"] dialog::backdrop{background:#0817149c}
+
+#sync-notes{overflow-wrap:anywhere}
+#sync-notes p{margin-bottom:12px}
+#sync-notes input{flex:none;accent-color:var(--main);margin:3px 0 0}

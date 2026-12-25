@@ -23,6 +23,93 @@ function preview(merge) {
   return conflicts;
 }
 
+test('E12 缺字段不清空，主动清空可同步，同值自动合并，异值只选择备注', () => {
+  for (const [ours, theirs, expected] of [
+    [undefined, '原文', '原文'], ['原文', undefined, '原文'], [undefined, '改写', '改写'],
+    ['', '原文', ''], ['原文', '', ''], ['相同', '相同', '相同'], ['', '', ''],
+    ['修改', '另改'], ['', '另改'], ['改写', '']
+  ]) {
+    const { base, local, remote, first, merge } = devices();
+    base.books[first].note = '原文';
+    local.books[first].title = '新名';
+    if (ours !== undefined) local.books[first].note = ours;
+    if (theirs !== undefined) remote.books[first].note = theirs;
+    const before = structuredClone({ base, local, remote });
+    if (expected !== undefined) {
+      assert.equal(merge().shared.books[first].note, expected);
+      assert.equal(merge().library.books[first].note, expected);
+    } else {
+      const conflicts = preview(merge);
+      assert.deepEqual(conflicts.map(c => [c.kind, c.local, c.remote]), [['note', ours, theirs]]);
+      for (const choice of ['local', 'remote']) {
+        const { shared, library } = merge({ [conflicts[0].key]: choice });
+        assert.equal(shared.books[first].note, choice === 'local' ? ours : theirs);
+        assert.equal(shared.books[first].title, '新名');
+        assert.deepEqual(library.books, shared.books);
+      }
+    }
+    assert.deepEqual({ base, local, remote }, before);
+  }
+});
+
+test('E12 删除与修改备注并发按整条书签处理，无修改时不复活；仅移除入口保留备注', () => {
+  for (const note of ['新备注', '', '原文', undefined]) {
+    const { base, local, remote, first, merge } = devices();
+    base.books[first].note = '原文';
+    local.books[first].note = '原文';
+    deleteBook(local, first);
+    if (note !== undefined) remote.books[first].note = note;
+    if (note === undefined || note === '原文') {
+      assert.equal(merge().shared.books[first], undefined);
+      continue;
+    }
+    const [item] = preview(merge);
+    assert.equal(item.kind, 'delete');
+    const keep = merge({ [item.key]: 'remote' });
+    assert.equal(keep.shared.books[first].note, note);
+    assert.deepEqual(keep.shared.groups, base.groups);
+    assert.equal(merge({ [item.key]: 'local' }).shared.books[first], undefined);
+  }
+  const { local, remote, first, merge } = devices();
+  deleteBook(local, first, local.groups[0].items[0].id);
+  remote.books[first].note = '仍有其他入口';
+  assert.equal(merge().shared.books[first].note, '仍有其他入口');
+});
+
+test('E12 暂停期间保留共同备注，旧四项快照仍可比较；云端新增入口需先核对暂停期间的备注', () => {
+  for (const original of [undefined, '原备注']) {
+    const { base, local, remote, second } = devices();
+    if (original) base.books[second].note = original;
+    local.includedGroups = [local.groups[1].id];
+    local.books[second].note = '本机私有';
+    remote.books[second].note = '云端改写';
+    const paused = reconcile(local, base, remote, base.groups.map(g => g.id));
+    assert.equal(paused.library.books[second].note, '本机私有');
+    assert.equal(paused.shared.books[second].note, '云端改写');
+    if (!original) {
+      for (const [, , items] of Object.values(paused.library.syncBases)) {
+        for (const item of items) item.length = 4;
+      }
+    }
+    const resumed = structuredClone(paused.library);
+    delete resumed.includedGroups;
+    const diff = preview(() => reconcile(resumed, remote, remote, paused.groupIds));
+    assert.deepEqual(diff.map(c => [c.kind, c.local, c.remote]), [['note', '本机私有', '云端改写']]);
+    const incoming = structuredClone(remote);
+    append(incoming, incoming.groups[1], '副本', incoming.books[second].url);
+    const merge = choices => reconcile(paused.library, remote, incoming, paused.groupIds, choices);
+    const [item] = preview(merge);
+    assert.equal(item.kind, 'note');
+    assert.ok(item.returning);
+    for (const side of ['local', 'remote']) {
+      const { library, shared } = merge({ [item.key]: side });
+      assert.equal(library.books[second].note, item[side]);
+      assert.equal(shared.books[second].note, item[side]);
+      assert.deepEqual(library.includedGroups, [local.groups[1].id]);
+    }
+  }
+});
+
 test('C04 同名书签按原网址定位，逐字段选择，保留无冲突的修改和两端新增', () => {
   const { base, local, remote, first, second, merge } = devices();
   for (const [side, label, path] of [[local, '家用', 'home'], [remote, '办公', 'work']]) {

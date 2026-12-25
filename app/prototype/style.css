@@ -105,6 +105,14 @@ button.title:hover h2{color:var(--main)}
 .site .initial{width:19px;height:19px;display:grid;place-items:center;background:var(--tone);color:white;font-weight:700;font-size:12px;border-radius:5px}
 .ellipsis{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .tile .ellipsis{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:17px}
+.tile a:has(+.note-toggle){padding-right:30px}
+.tile mark{background:var(--main);color:var(--paper);border-radius:3px}
+.note-toggle{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:6px;color:var(--main)}
+.tile .note-toggle{position:absolute;top:1px;right:2px}
+.note-toggle .ico{width:16px;height:16px}
+.note-toggle:hover{background:var(--hover)}
+.note-toggle:focus-visible{outline:2px solid var(--main);outline-offset:-2px}
+.note-toggle:is([aria-pressed="true"],[aria-expanded="true"]) .ico{fill:currentColor;stroke:var(--paper)}
 .tile.before:after,.tile.after:after{content:"";position:absolute;inset:1px auto 1px -8px;width:3px;background:var(--main);border-radius:4px}
 .tile.after:after{left:auto;right:-8px}
 .minor{display:flex;align-items:center;gap:1px}
@@ -162,7 +170,8 @@ dialog .head{margin-bottom:17px}
 .dialog-actions .action{height:37px;min-width:72px}
 .removal-options .action{flex:1 1 auto;max-width:100%;overflow-wrap:anywhere}
 .trash-list{list-style:none;padding:0 4px;margin:12px -4px 0;max-height:48dvh;overflow:auto}
-.trash-item{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.trash-item{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.trash-note{flex:0 0 100%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--wash);border-radius:var(--radius-control);padding:8px 12px}
 .trash-item>div{min-width:0;flex:1;display:grid;gap:3px}
 .trash-item strong{font-size:14px;font-weight:600}
 .trash-item small{font-size:12px;color:var(--main)}
@@ -174,7 +183,20 @@ dialog .head{margin-bottom:17px}
 .dialog-actions .left{margin-right:auto;padding:0}
 dialog label.field,dialog .field>label{display:block;font-size:13px;font-weight:600}
 .field+.field,.duplicate[hidden]+.field,.field+.inline-check{margin-top:15px}
-dialog .field input[readonly]{background:var(--wash);color:var(--muted)}
+dialog .field :is(input,textarea)[readonly]{background:var(--wash);color:var(--muted)}
+dialog .note-field textarea{field-sizing:content;min-height:1lh;max-height:3lh;box-sizing:content-box;width:calc(100% - 24px);resize:none;overflow-y:auto;line-height:1.5}
+.note-count{float:right;font-weight:400;color:var(--muted)}
+.note-error{display:block;margin-top:6px;color:#a45544;font-weight:400}
+[data-theme="dark"] .note-error{color:#f0ad99}
+.note-actions{margin-top:8px;display:flex;justify-content:flex-end;color:var(--main);font-size:13px}
+.note-actions button{font-weight:600;text-align:start;min-height:28px}
+.note-actions button:hover{text-decoration:underline;text-underline-offset:3px}
+.note-actions+.field{margin-top:15px}
+.restore-note{display:flex;align-items:baseline;gap:8px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-control);cursor:pointer}
+.restore-note:has(:checked){background:var(--tint);border-color:var(--sub)}
+.restore-note input{flex:none;accent-color:var(--main)}
+.restore-note span{white-space:pre-wrap;overflow-wrap:anywhere}
+.restore-note strong{display:block;margin-bottom:4px}
 .field input,.field textarea,.field select,.text-input{display:block;font:inherit;font-size:14px;font-weight:400;margin-top:6px;outline:none;border:1px solid #dbe4e0;border-radius:var(--radius-control);width:100%;background:#fff;padding:9px 11px;color:var(--ink)}
 .field textarea{resize:vertical;min-height:122px}
 .field :is(input,textarea,select):focus,.text-input:focus{border-color:var(--sub);box-shadow:0 0 0 3px var(--tint)}
@@ -193,6 +215,8 @@ dialog .notice.related{margin:9px 0;padding:8px 12px}
 .related a:focus-visible{outline-offset:-2px}
 .related ul{list-style:none;max-height:clamp(78px,26dvh,180px);overflow:auto;margin:2px 0 0;padding:0}
 .related li span{max-width:45%;color:var(--muted);font-size:12px}
+.related li:has(.note-toggle){gap:6px}
+.related a:has(+.note-toggle){flex:1}
 .swatches{display:flex;gap:10px;margin-top:15px}
 .swatches label{cursor:pointer;width:29px;height:29px;border:1px solid #33494017;display:block;background:var(--note);border-radius:50%}
 .swatches input{opacity:0;position:absolute}
@@ -203,6 +227,14 @@ dialog .notice.related{margin:9px 0;padding:8px 12px}
 .file-list{max-height:162px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-control);padding:6px 12px;margin:10px 0}
 .file-list>div,.setting{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;min-width:0;width:100%}
 .file-list>div+div,.setting+.setting{border-top:1px solid var(--line)}
+.import-notes{font-size:13px;overflow-wrap:anywhere}
+.import-notes summary{color:var(--main);cursor:pointer;padding-block:6px}
+.import-notes details>div{max-height:35dvh;overflow:auto}
+.import-notes fieldset{margin:0;padding:8px 0;min-width:0;border:0}
+.import-notes legend{max-width:100%;padding:0;font-weight:600}
+.import-notes label{display:flex;gap:6px;align-items:center;color:var(--main)}
+.import-notes input{accent-color:var(--main);margin:4px;flex:none}
+.import-notes p[id]{white-space:pre-wrap;user-select:text;background:var(--wash);border-radius:var(--radius-control);padding:8px;margin:4px 0 8px}
 .merge-list>div{display:block}
 .merge-list p{margin:4px 0 0}
 .edit-choice{margin:16px 0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-control)}

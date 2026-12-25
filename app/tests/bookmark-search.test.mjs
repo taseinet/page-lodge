@@ -232,6 +232,7 @@ async function checkRelated(page) {
   await address.fill(`https://${host}/edit`);
   assert.ok(await related.isHidden(), '编辑书签时不显示同域推荐');
   await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: '放弃修改' }).click();
   await dialog.waitFor({ state: 'hidden' });
 }
 
